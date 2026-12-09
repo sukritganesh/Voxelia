@@ -1,0 +1,11 @@
+{
+  "name": "voxelia-browser-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node browser.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

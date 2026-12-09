@@ -55,6 +55,15 @@ npm test
 
 The tests cover seed repeatability, world bounds, spawn safety, geology, chunk seams, collisions, block targeting, and persistence behavior. Browser acceptance checks for the first release included building a three-material pillar, reopening the world, removing its top block, reloading the page, and verifying the exposed material.
 
+To repeat the browser building test, keep the local game running. With Node.js 20 or newer, open a second terminal and run the following commands. The test uses its own temporary browser profile.
+
+```sh
+cd qa
+npm ci
+npx playwright install chromium
+npm test
+```
+
 | Area | Source |
 | --- | --- |
 | Terrain and materials | [terrain.js](src/terrain.js) |
