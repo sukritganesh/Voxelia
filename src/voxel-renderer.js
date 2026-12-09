@@ -1,7 +1,41 @@
 import { BLOCK, MATERIALS, WORLD_SIZE, CHUNK_SIZE, SEA_LEVEL } from './terrain.js';
 import { buildMesh } from './voxel-mesh.js';
+import { ShadowVolume, shadowGLSL } from './voxel-shadows.js';
+import { materialPatterns } from './material-patterns.js';
+export { viewBasis } from './camera.js';
 
-const RADIUS = 6;
+const PROFILES = {
+  performance: {
+    radius: 4,
+    horizon: 192,
+    step: 16,
+    density: 1,
+    scale: 0.72,
+    width: 1120,
+    height: 720,
+    fog: 112,
+  },
+  balanced: {
+    radius: 6,
+    horizon: 256,
+    step: 8,
+    density: 1.25,
+    scale: 1,
+    width: 1600,
+    height: 1000,
+    fog: 165,
+  },
+  high: {
+    radius: 7,
+    horizon: 320,
+    step: 8,
+    density: 1.5,
+    scale: 1,
+    width: 1920,
+    height: 1200,
+    fog: 185,
+  },
+};
 const FOCAL_LENGTH = 1 / Math.tan((72 * Math.PI) / 360);
 const CAMERA = `
 uniform vec3 eye, rightV, upV, forwardV;
@@ -18,16 +52,22 @@ attribute vec2 uv;
 attribute float face, material, shade;
 uniform vec3 origin;
 ${CAMERA}
-varying vec2 tile;
-varying vec3 world;
-varying float side, kind, ao;
+varying FRAG_PREC vec2 tile;
+varying FRAG_PREC vec3 world, offset;
+varying FRAG_PREC float side, kind, ao;
 void main() {
-  world = pos + origin;
+  vec3 position = pos + origin;
+  offset = position - eye;
+  #ifdef LIMITED_FRAGMENT_PRECISION
+  world = pos + mod(origin, 64.);
+  #else
+  world = position;
+  #endif
   tile = uv;
   side = face;
   kind = material;
   ao = shade;
-  gl_Position = project(world);
+  gl_Position = project(position);
 }`;
 
 function glColor(hex) {
@@ -39,13 +79,13 @@ function glColor(hex) {
 const palette = MATERIALS.filter(Boolean)
   .map((m) => 'if (id == ' + m.id + ') return ' + glColor(m.color) + ';')
   .join('\n');
-const terrainFragment = `
-precision highp float;
-varying vec2 tile;
-varying vec3 world;
-varying float side, kind, ao;
-uniform vec3 eye;
-uniform float time, submerged;
+const terrainFragment = (traced) => `
+precision FRAG_PREC float;
+varying FRAG_PREC vec2 tile;
+varying FRAG_PREC vec3 world, offset;
+varying FRAG_PREC float side, kind, ao;
+uniform float time, submerged, fogEnd;
+${traced ? shadowGLSL : ''}
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx)*.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -60,6 +100,9 @@ void main() {
   int f = int(side+.5);
   vec2 pix = floor(clamp(tile, .001, .999) * 16.);
   vec2 block = floor(world.xz+vec2(.001)) + floor(world.y+.001)*vec2(3., 7.);
+  #ifdef LIMITED_FRAGMENT_PRECISION
+  block = mod(block, 64.);
+  #endif
   float grain = hash(pix + block * 12.);
   float fleck = hash(floor(pix*.5) + block * 7.);
   float variation = hash(block) - .5;
@@ -108,8 +151,9 @@ void main() {
       color = flower ? (abs(x)<1.2 && abs(y-11.)<1.4 ? vec3(.93,.61,.17) : vec3(.97,.88,.60)) : vec3(.27,.44,.20);
     }
   }
+  ${materialPatterns}
   float faceLight = f==2 ? 1.13 : f==0 ? .85 : f==1 ? .91 : f==3 ? .53 : f==4 ? 1.0 : f==5 ? .75 : 1.;
-  float distanceToEye = length(world - eye);
+  float distanceToEye = length(offset);
   pattern *= 1.-.83*smoothstep(16.,66.,distanceToEye);
   if (id == ${BLOCK.WATER}) {
     vec2 waterPixel=floor(world.xz*12.)/12.;
@@ -121,8 +165,20 @@ void main() {
     if (f==2) color+=vec3(.09,.09,.07)*glint;
     pattern *= .15;
   }
-  color *= (faceLight + pattern + variation*.054) * mix(.77,1.,ao);
-  float fog = smoothstep(30.,165.,distanceToEye)*.92;
+  ${
+    traced
+      ? `
+  vec3 normal = f==0 ? vec3(1,0,0) : f==1 ? vec3(-1,0,0) : f==3 ? vec3(0,-1,0) :
+                f==4 ? vec3(0,0,1) : f==5 ? vec3(0,0,-1) : vec3(0,1,0);
+  float facing = max(dot(normal, sunlight), 0.);
+  float direct = facing > 0. ? facing * sunVisibility(world) : 0.;
+  vec3 skyFill = vec3(.79,.84,.91) * (.87 + .12*normal.y);
+  vec3 light = skyFill + direct * vec3(.69,.55,.38);
+  color *= light * (1. + pattern + variation*.054) * mix(.77,1.,ao);`
+      : `
+  color *= (faceLight + pattern + variation*.054) * mix(.77,1.,ao);`
+  }
+  float fog = smoothstep(30.,fogEnd,distanceToEye)*.92;
   vec3 haze = vec3(.74,.83,.81);
   if (submerged > .5) {
     fog = max(fog,smoothstep(1.,20.,distanceToEye));
@@ -131,10 +187,10 @@ void main() {
   gl_FragColor = vec4(mix(color, haze, fog), 1.);
 }`;
 
-const skyVertex = `attribute vec2 pos; varying vec2 screen; void main() {screen=pos; gl_Position=vec4(pos,1.,1.);}`;
+const skyVertex = `attribute vec2 pos; varying FRAG_PREC vec2 screen; void main() {screen=pos; gl_Position=vec4(pos,1.,1.);}`;
 const skyFragment = `
-precision highp float;
-varying vec2 screen;
+precision FRAG_PREC float;
+varying FRAG_PREC vec2 screen;
 uniform vec3 rightV, upV, forwardV, eye;
 uniform vec2 lens;
 uniform float time, submerged;
@@ -165,31 +221,28 @@ void main() {
 const distantVertex = `
 attribute vec3 pos, tint;
 ${CAMERA}
-varying vec3 color;
-varying vec3 offset;
+varying mediump vec3 color;
+varying mediump vec3 offset;
 void main() {
   color=tint; offset=pos-eye; gl_Position=project(pos);
 }`;
 const distantFragment = `
 precision mediump float;
-varying vec3 color;
-varying vec3 offset;
-uniform float submerged;
+varying mediump vec3 color;
+varying mediump vec3 offset;
+uniform float submerged, innerRadius, fogEnd;
 void main() {
   float dist=length(offset);
-  if (length(offset.xz)<65.) discard;
+  if (length(offset.xz)<innerRadius) discard;
   vec3 haze=vec3(.74,.83,.81);
-  float fog=smoothstep(30.,165.,dist)*.92;
+  float fog=smoothstep(30.,fogEnd,dist)*.92;
   if (submerged>.5) {haze=vec3(.15,.43,.48); fog=1.;}
   gl_FragColor=vec4(mix(color,haze,fog),1.);
 }`;
 
-// Beyond the editable chunk ring, sample the same terrain at eight-metre
-// intervals. The distant land preserves mountain silhouettes while exploring.
-function distantLandscape(terrain, cx, cz) {
-  const step = 8,
-    span = 320,
-    width = (2 * span) / step + 1;
+// A coarse height mesh carries the horizon beyond the full-resolution chunks.
+function distantLandscape(terrain, cx, cz, { horizon: span, step }) {
+  const width = (2 * span) / step + 1;
   const samples = [],
     output = [];
   for (let iz = 0; iz < width; iz++)
@@ -227,10 +280,37 @@ function distantLandscape(terrain, cx, cz) {
     }
   return new Float32Array(output);
 }
+// Actors share a world-space, pre-shaded triangle stream; one draw handles the herd and avatar.
+const actorVertex = `
+attribute vec3 pos, tint;
+${CAMERA}
+varying FRAG_PREC vec3 color, offset;
+void main() { color=tint; offset=pos-eye; gl_Position=project(pos); }`;
+const actorFragment = (traced) => `
+precision FRAG_PREC float;
+varying FRAG_PREC vec3 color, offset;
+uniform float submerged, fogEnd;
+${traced ? 'uniform highp vec3 eye;\n' + shadowGLSL : ''}
+void main() {
+  float dist = length(offset);
+  float fog = smoothstep(30.,fogEnd,dist)*.92;
+  vec3 haze = vec3(.74,.83,.81);
+  if (submerged>.5) { fog=max(fog,smoothstep(1.,20.,dist)); haze=vec3(.15,.43,.48); }
+  vec3 lit = color ${traced ? '* mix(vec3(.66,.72,.80), vec3(1.05,1.02,.97), sunVisibility(offset+eye))' : ''};
+  gl_FragColor=vec4(mix(lit,haze,fog),1.);
+}`;
 const lineVertex = `attribute vec3 pos; uniform vec3 origin; ${CAMERA} void main(){gl_Position=project(origin+(pos-.5)*1.006+.5);}`;
 const lineFragment = `precision mediump float; void main(){gl_FragColor=vec4(1.,.89,.56,.94);}`;
 
 function createProgram(gl, vs, fs, attributes, uniforms) {
+  // Vertex highp is mandatory in WebGL 1. Keep projection at that precision:
+  // mediump world coordinates can round two adjacent blocks to the same point.
+  const highp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision;
+  const header = highp
+    ? '#define FRAG_PREC highp\n'
+    : '#define FRAG_PREC mediump\n#define LIMITED_FRAGMENT_PRECISION\n';
+  vs = header + 'precision highp float;\n' + vs;
+  fs = header + fs;
   const shaders = [];
   const program = gl.createProgram();
   try {
@@ -283,20 +363,12 @@ function lineVertices() {
   return new Float32Array(points);
 }
 
-export function viewBasis(yaw, pitch) {
-  const s = Math.sin(yaw),
-    c = Math.cos(yaw),
-    a = Math.sin(pitch),
-    b = Math.cos(pitch);
-  return { right: [c, 0, s], up: [-s * a, b, c * a], forward: [s * b, a, -c * b] };
-}
-
 export class VoxelRenderer {
-  constructor(canvas, store) {
+  constructor(canvas, store, quality = 'balanced') {
     const gl = canvas.getContext('webgl', {
       alpha: false,
       antialias: false,
-      powerPreference: 'high-performance',
+      powerPreference: quality === 'performance' ? 'low-power' : 'default',
     });
     if (!gl)
       throw new Error(
@@ -309,13 +381,25 @@ export class VoxelRenderer {
     this.queue = [];
     this.center = '';
     const camera = ['eye', 'lens', 'rightV', 'upV', 'forwardV'];
-    this.terrain = createProgram(
-      gl,
-      terrainVertex,
-      terrainFragment,
-      ['pos', 'uv', 'face', 'material', 'shade'],
-      [...camera, 'origin', 'time', 'submerged'],
-    );
+    this.materialProgram = (traced) =>
+      createProgram(
+        gl,
+        terrainVertex,
+        terrainFragment(traced),
+        ['pos', 'uv', 'face', 'material', 'shade'],
+        [...camera, 'origin', 'time', 'submerged', 'fogEnd', 'occupancy', 'shadowOrigin'],
+      );
+    this.actorProgram = (traced) =>
+      createProgram(
+        gl,
+        actorVertex,
+        actorFragment(traced),
+        ['pos', 'tint'],
+        [...camera, 'submerged', 'fogEnd', 'occupancy', 'shadowOrigin'],
+      );
+    this.terrain = this.materialProgram(false);
+    this.actor = this.actorProgram(false);
+    this.actorData = gl.createBuffer();
     this.sky = createProgram(gl, skyVertex, skyFragment, ['pos'], [...camera, 'time', 'submerged']);
     this.line = createProgram(gl, lineVertex, lineFragment, ['pos'], [...camera, 'origin']);
     this.distant = createProgram(
@@ -323,14 +407,44 @@ export class VoxelRenderer {
       distantVertex,
       distantFragment,
       ['pos', 'tint'],
-      [...camera, 'submerged'],
+      [...camera, 'submerged', 'innerRadius', 'fogEnd'],
     );
     this.landscape = null;
     this.skyData = makeBuffer(gl, new Float32Array([-1, -1, 3, -1, -1, 3]));
     this.lineData = makeBuffer(gl, lineVertices());
+    this.canTrace = !!gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision;
+    this.setQuality(quality);
+  }
+
+  // Compile the heavier programs only on request. A driver may accept the base
+  // shaders but reject the texture-walking fragment shader under its own limits.
+  setQuality(requested) {
+    let quality = Object.hasOwn(PROFILES, requested) ? requested : 'balanced';
+    if (quality === 'high' && this.canTrace && !this.shadows) {
+      try {
+        this.tracedTerrain = this.materialProgram(true);
+        this.tracedActor = this.actorProgram(true);
+        this.shadows = new ShadowVolume(this.gl);
+      } catch {
+        if (this.tracedTerrain) this.gl.deleteProgram(this.tracedTerrain.program);
+        if (this.tracedActor) this.gl.deleteProgram(this.tracedActor.program);
+        this.tracedTerrain = this.tracedActor = null;
+        this.canTrace = false;
+      }
+    }
+    if (quality === 'high' && !this.canTrace) quality = 'balanced';
+    if (this.quality !== quality) {
+      this.quality = quality;
+      this.profile = PROFILES[quality];
+      this.center = '';
+      if (this.landscape) this.gl.deleteBuffer(this.landscape.buffer);
+      this.landscape = null;
+    }
+    return quality;
   }
 
   invalidate(x, z) {
+    if (this.shadows) this.shadows.dirty = true;
     const cx = Math.floor(x / CHUNK_SIZE),
       cz = Math.floor(z / CHUNK_SIZE);
     for (let dz = -1; dz <= 1; dz++)
@@ -348,13 +462,14 @@ export class VoxelRenderer {
   }
 
   stream(eye, forward) {
+    const { radius } = this.profile;
     const cx = Math.floor(eye[0] / CHUNK_SIZE),
       cz = Math.floor(eye[2] / CHUNK_SIZE);
     const farX = Math.floor(cx / 4) * 64,
       farZ = Math.floor(cz / 4) * 64;
     if (this.landscape?.x !== farX || this.landscape?.z !== farZ) {
       if (this.landscape) this.gl.deleteBuffer(this.landscape.buffer);
-      const data = distantLandscape(this.store.terrain, farX, farZ);
+      const data = distantLandscape(this.store.terrain, farX, farZ, this.profile);
       this.landscape = {
         x: farX,
         z: farZ,
@@ -367,19 +482,19 @@ export class VoxelRenderer {
       this.center = center;
       this.queue = [];
       for (const [key, mesh] of this.meshes)
-        if (Math.hypot(mesh.cx - cx, mesh.cz - cz) > RADIUS + 1) {
+        if (Math.hypot(mesh.cx - cx, mesh.cz - cz) > radius + 1) {
           this.gl.deleteBuffer(mesh.buffer);
           this.meshes.delete(key);
         }
-      this.store.trim(cx, cz, RADIUS + 2);
-      for (let dz = -RADIUS; dz <= RADIUS; dz++)
-        for (let dx = -RADIUS; dx <= RADIUS; dx++) {
+      this.store.trim(cx, cz, radius + 2);
+      for (let dz = -radius; dz <= radius; dz++)
+        for (let dx = -radius; dx <= radius; dx++) {
           const x = cx + dx,
             z = cz + dz,
             d = Math.hypot(dx, dz);
           const key = x + ',' + z;
           if (
-            d > RADIUS + 0.2 ||
+            d > radius + 0.2 ||
             this.meshes.has(key) ||
             x < 0 ||
             z < 0 ||
@@ -410,12 +525,13 @@ export class VoxelRenderer {
     }
   }
 
-  draw(eye, basis, target, time, submerged) {
-    const { gl, canvas } = this;
+  draw(eye, basis, target, time, submerged, actorVertices) {
+    const { gl, canvas, profile } = this;
+    const traced = this.quality === 'high';
     const ratio = Math.min(
-      window.devicePixelRatio || 1,
-      1.5,
-      1920 / Math.max(1, canvas.clientWidth),
+      Math.min(window.devicePixelRatio || 1, profile.density) * profile.scale,
+      profile.width / Math.max(1, canvas.clientWidth),
+      profile.height / Math.max(1, canvas.clientHeight),
     );
     const w = Math.max(1, Math.round(canvas.clientWidth * ratio)),
       h = Math.max(1, Math.round(canvas.clientHeight * ratio));
@@ -425,6 +541,7 @@ export class VoxelRenderer {
     }
     gl.viewport(0, 0, w, h);
     this.stream(eye, basis.forward);
+    if (traced) this.shadows.update(this.store, eye);
     const setup = (p) => {
       gl.useProgram(p.program);
       gl.uniform3fv(p.eye, eye);
@@ -451,6 +568,8 @@ export class VoxelRenderer {
     const far = this.distant;
     setup(far);
     gl.uniform1f(far.submerged, +submerged);
+    gl.uniform1f(far.innerRadius, (profile.radius - 2) * CHUNK_SIZE);
+    gl.uniform1f(far.fogEnd, profile.fog);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.landscape.buffer);
     bind(far.pos, 3, 24, 0);
     bind(far.tint, 3, 24, 12);
@@ -458,8 +577,10 @@ export class VoxelRenderer {
     gl.disableVertexAttribArray(far.pos);
     gl.disableVertexAttribArray(far.tint);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    const t = this.terrain;
+    const t = traced ? this.tracedTerrain : this.terrain;
     setup(t);
+    if (traced) this.shadows.bind(t);
+    gl.uniform1f(t.fogEnd, profile.fog);
     gl.uniform1f(t.time, time);
     gl.uniform1f(t.submerged, +submerged);
     for (const m of this.meshes.values()) {
@@ -480,6 +601,20 @@ export class VoxelRenderer {
       gl.drawArrays(gl.TRIANGLES, 0, m.count);
     }
     for (const a of [t.pos, t.uv, t.face, t.material, t.shade]) gl.disableVertexAttribArray(a);
+    if (actorVertices?.length) {
+      const actor = traced ? this.tracedActor : this.actor;
+      setup(actor);
+      if (traced) this.shadows.bind(actor);
+      gl.uniform1f(actor.fogEnd, profile.fog);
+      gl.uniform1f(actor.submerged, +submerged);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.actorData);
+      gl.bufferData(gl.ARRAY_BUFFER, actorVertices, gl.STREAM_DRAW);
+      bind(actor.pos, 3, 24, 0);
+      bind(actor.tint, 3, 24, 12);
+      gl.drawArrays(gl.TRIANGLES, 0, actorVertices.length / 6);
+      gl.disableVertexAttribArray(actor.pos);
+      gl.disableVertexAttribArray(actor.tint);
+    }
     if (target) {
       setup(this.line);
       gl.uniform3f(this.line.origin, target.x, target.y, target.z);
@@ -492,11 +627,21 @@ export class VoxelRenderer {
 
   dispose() {
     for (const m of this.meshes.values()) this.gl.deleteBuffer(m.buffer);
+    this.shadows?.dispose();
+    this.gl.deleteBuffer(this.actorData);
     this.gl.deleteBuffer(this.skyData);
     this.gl.deleteBuffer(this.lineData);
     if (this.landscape) this.gl.deleteBuffer(this.landscape.buffer);
-    for (const p of [this.terrain, this.sky, this.line, this.distant])
-      this.gl.deleteProgram(p.program);
+    for (const p of [
+      this.terrain,
+      this.sky,
+      this.line,
+      this.distant,
+      this.actor,
+      this.tracedTerrain,
+      this.tracedActor,
+    ])
+      if (p) this.gl.deleteProgram(p.program);
     this.meshes.clear();
     this.queue.length = 0;
   }

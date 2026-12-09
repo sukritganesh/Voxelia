@@ -8,6 +8,8 @@ const address = (x, y, z) => (x & (N - 1)) + N * (z & (N - 1)) + AREA * y;
 const valid = (x, y, z) =>
   x >= 0 && z >= 0 && y >= 0 && x < WORLD_SIZE && z < WORLD_SIZE && y < WORLD_HEIGHT;
 
+// Cache generated columns and apply saved edits on first access. Evicting a
+// column discards its working copy while retaining its edits for the next visit.
 export class BlockStore {
   constructor(terrain, edits = {}) {
     this.terrain = terrain;
