@@ -18,6 +18,8 @@ cd voxelia-0.2.0-linux-amd64
 
 Keep the launcher running while you play. Press **Ctrl+C** in its terminal to stop it. When upgrading, stop the old launcher first and use the same browser profile and local address to continue your saved worlds.
 
+The **0.3 gameplay preview** in this checkout adds flowing liquids, a world clock, furniture, TNT, and wildlife tools. Run it from source or build the Linux archive.
+
 ## Run from source
 
 With Node.js 18 or newer installed, run this command from the project directory.
@@ -45,6 +47,9 @@ Cats pause to look around, dogs wag their tails, and sheep dip their heads to gr
 | Toggle creative flight | F |
 | Ascend or descend in flight | Space or Shift |
 | Break or place a block | Left or right mouse button |
+| Dismiss the animal under the crosshair | Left mouse button |
+| Spawn an animal with its tool equipped | Right mouse button on clear ground |
+| Prime the TNT under the crosshair | R |
 | Select a hotbar slot | 1–9 or mouse wheel |
 | Open the material palette | E |
 | Switch between first and third person | V |
@@ -52,7 +57,17 @@ Cats pause to look around, dogs wag their tails, and sheep dip their heads to gr
 
 Aim the crosshair at a block within seven metres. The outline shows the block you can break or attach another material to. To climb a one-block bank from the water, swim toward it while holding **Space**. If the browser declines mouse capture, drag to look or use the arrow keys.
 
-Press **E**, choose one of the nine hotbar slots, then click a material to equip it. Search by name or filter the 29 materials by category. Try slate for a roof, birch for rafters, or seafoam tile for a pool.
+Press **E**, choose one of the nine hotbar slots, then click a material to equip it. Search by name or filter by category. Under **Tools**, equip a cat, dog, or sheep and right-click a clear patch of ground. Each animal gets a coat from its species’ palette. Left-click an animal to make it disappear.
+
+### Build a workshop
+
+Under **Furniture**, choose an anvil, outhouse toilet, wood-fired furnace, wooden chair, or wooden table. Face the direction you want to build. The furnace needs two clear cells vertically, and the table needs two horizontally. Breaking either half removes the whole piece. To clear space with TNT, place it, aim at it, and press **R**. The striped block flashes briefly before clearing nearby blocks. Adjacent TNT starts its own countdown.
+
+![Anvil, outhouse toilet, lit furnace, chair and table built beside a river at dusk](docs/images/riverside-workshop.webp)
+
+### Water and lava
+
+Equip **Water** or **Lava** under **Tools** and right-click to place a source. Left-click with a liquid tool to remove the source. Liquids fall into open cells first, then spread across the ground in thinning steps. Water runs up to six cells on level ground and carries swimmers downstream. You can swim against the current. Lava moves more slowly and spreads up to three cells. Water reaching a lava source makes **obsidian**. Water reaching flowing lava makes **stone**. A lavafall pouring into water leaves a **basalt** plug.
 
 ## Graphics
 
@@ -60,9 +75,13 @@ Open **Settings → Graphics quality** in the launcher or pause menu. **Balanced
 
 All three modes use WebGL. The browser selects the graphics adapter, including integrated graphics. High uses a shader to trace sunlight up to 18 metres and falls back to Balanced on devices that cannot run it.
 
+### Set the time
+
+In a world, open **Esc → Settings → World clock**. Set dawn, day, dusk and night lengths independently in seconds. Drag **Time of day** to hold a particular moment, or switch **Advance time automatically** back on. The sun moves across the sky and nearby shadows follow it in High graphics.
+
 ## Saves
 
-Voxelia saves block edits, player position, camera mode and hotbar assignments per world. Worlds created with v0.1.0 open with their original blocks and the default hotbar. Open the same local address in the same browser profile to continue. Clearing site data deletes those saves. If the browser denies access to local storage, the launcher indicates that worlds are available only for the current session.
+Voxelia saves block edits, liquids, placed and dismissed animals, the world clock, player position, camera mode, and hotbar assignments per world. Worlds created with v0.1.0 open with their original blocks and the default hotbar. Open the same local address in the same browser profile to continue. Clearing site data deletes those saves. If the browser denies access to local storage, the launcher indicates that worlds are available only for the current session.
 
 ## The challenge
 
@@ -81,7 +100,7 @@ npm run check
 npm test
 ```
 
-Unit tests cover generation, chunk seams, movement, camera collisions and reach, save compatibility, and animal size and roaming. Browser tests build and edit a pillar across reloads, swim out of an authored pool, switch cameras, equip a material, and check the FPS display. A rendering test reads the same sunlit pixel before placing a block, in its shadow, and after removing it.
+Unit tests cover generation, chunk seams, movement, camera collisions and reach, save compatibility, and animal size and roaming. Browser tests build and edit a pillar across reloads, swim out of an authored pool, switch cameras, equip a material, and check the FPS display. Other browser checks place and drain sources, spawn and dismiss animals, remove multi-cell furniture, trigger TNT, and reopen two worlds with different clock settings. Rendering tests sample the sunlight and shadows as blocks and the position of the sun change.
 
 To repeat the browser checks, keep the local game running. With Node.js 20 or newer, open a second terminal and run the following commands. The tests use their own temporary browser profile.
 
@@ -99,6 +118,9 @@ npm test
 | Movement, block editing and camera collision | [game.js](src/game.js), [camera.js](src/camera.js) |
 | Animal roaming, articulated models and mesh batching | [actors.js](src/actors.js), [actor-models.js](src/actor-models.js), [actor-mesh.js](src/actor-mesh.js) |
 | Chunk meshing, graphics profiles and sunlight tracing | [voxel-mesh.js](src/voxel-mesh.js), [voxel-renderer.js](src/voxel-renderer.js), [voxel-shadows.js](src/voxel-shadows.js) |
+| Flow, currents, and cooling | [fluids.js](src/fluids.js), [fluid-catalog.js](src/fluid-catalog.js) |
+| Furniture geometry and multi-cell footprints | [workshop.js](src/workshop.js) |
+| Time progression and lighting | [world-clock.js](src/world-clock.js) |
 | Saved worlds | [storage.js](src/storage.js) |
 | Launcher and original artwork | [app.js](src/app.js), [diorama.js](src/diorama.js), [thumbnail.js](src/thumbnail.js) |
 

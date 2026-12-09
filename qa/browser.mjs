@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { verifyWorkshop } from './workshop.mjs';
+import { verifyWorldClock } from './clock.mjs';
+import { verifyWildlife } from './wildlife.mjs';
+import { verifyFluids } from './fluids.mjs';
 import { verifySandbox } from './sandbox.mjs';
 
 const browser = await chromium.launch({
@@ -141,6 +145,10 @@ try {
   );
   await context.close();
   await verifySandbox(browser);
+  await verifyWorkshop(browser);
+  await verifyWildlife(browser);
+  await verifyFluids(browser);
+  await verifyWorldClock(browser);
 } finally {
   await browser.close();
 }

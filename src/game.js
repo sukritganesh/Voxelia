@@ -1,3 +1,8 @@
+import { FluidSimulation, sampleFluid } from './fluids.js';
+import { fluidInfo } from './fluid-catalog.js';
+import { WorldClock } from './world-clock.js';
+import { objectCells, placementCells, inBounds } from './workshop.js';
+import { Charges } from './tnt.js';
 import {
   createTerrain,
   BLOCK,
@@ -39,6 +44,7 @@ const keysUsed = new Set([
   'ShiftLeft',
   'ShiftRight',
   'KeyF',
+  'KeyR',
   'KeyV',
   'KeyE',
   'Escape',
@@ -50,7 +56,7 @@ const keysUsed = new Set([
 
 // Walk the exact sequence of intersected voxels. The last empty cell supplies
 // the placement face even at negative-facing or axis-aligned intersections.
-export function traceBlock(store, eye, ray, reach = 7) {
+export function traceBlock(store, eye, ray, reach = 7, includeLiquids = false) {
   const cell = eye.map(Math.floor),
     step = ray.map(Math.sign);
   const delta = ray.map((d) => (d === 0 ? Infinity : Math.abs(1 / d)));
@@ -61,7 +67,8 @@ export function traceBlock(store, eye, ray, reach = 7) {
   for (let distance = 0; distance <= reach; ) {
     const [x, y, z] = cell;
     const id = store.at(x, y, z);
-    if (id !== BLOCK.AIR && id !== BLOCK.WATER) return { x, y, z, id, previous, distance };
+    if (id !== BLOCK.AIR && (includeLiquids || !fluidInfo(id)))
+      return { x, y, z, id, previous, distance };
     previous = { x, y, z };
     const axis = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : next[1] < next[2] ? 1 : 2;
     distance = next[axis];
@@ -73,11 +80,11 @@ export function traceBlock(store, eye, ray, reach = 7) {
 
 // Third-person picking starts at the crosshair, but the head must also be able
 // to reach that face. Moving the camera never extends building reach through walls.
-export function pickBlock(store, eyes, view) {
+export function pickBlock(store, eyes, view, includeLiquids = false) {
   const ray = view.basis.forward;
-  if (!view.showAvatar) return traceBlock(store, eyes, ray);
+  if (!view.showAvatar) return traceBlock(store, eyes, ray, 7, includeLiquids);
   const offset = Math.hypot(...view.eye.map((n, i) => n - eyes[i]));
-  const hit = traceBlock(store, view.eye, ray, 7 + offset);
+  const hit = traceBlock(store, view.eye, ray, 7 + offset, includeLiquids);
   if (!hit) return null;
   const cell = [hit.x, hit.y, hit.z];
   const delta = view.eye.map(
@@ -91,6 +98,7 @@ export function pickBlock(store, eyes, view) {
     eyes,
     delta.map((n) => n / distance),
     distance + 0.001,
+    includeLiquids,
   );
   return visible && visible.x === hit.x && visible.y === hit.y && visible.z === hit.z ? hit : null;
 }
@@ -131,13 +139,19 @@ export class Game {
     // Edits to a saved world can change the first-visit spawn cell.
     while (this.collides(this.player) && this.player.y < WORLD_HEIGHT - HEIGHT - 1) this.player.y++;
     this.flying = !!this.player.flying;
+    this.clock = new WorldClock(saved?.clock);
+    this.pendingEdits = new Map();
+    this.charges = new Charges(options.edits);
+    this.fluids = new FluidSimulation(this.store, (x, y, z, id) => this.writeCell(x, y, z, id));
     this.hotbar = restoreHotbar(saved?.hotbar);
     this.slot = Number.isInteger(saved?.slot) ? clamp(saved.slot, 0, this.hotbar.length - 1) : 0;
     this.thirdPerson = saved?.thirdPerson === true;
-    this.wildlife = new Wildlife(this.store, options.seed, this.player);
+    this.wildlife = new Wildlife(this.store, options.seed, this.player, saved?.wildlife);
     this.actorMesh = new ActorMesh();
     this.velocity = 0;
     this.grounded = false;
+    this.eyeOffset = 0;
+    this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.keys = new Set();
     this.active = false;
     this.disposed = false;
@@ -173,6 +187,13 @@ export class Game {
       if (e.repeat) return;
       if (e.code === 'Escape') this.pause();
       if (e.code === 'KeyE') this.pause('materials');
+      if (e.code === 'KeyR') {
+        const hit = this.getTarget();
+        if (hit?.id === BLOCK.TNT) {
+          this.editCell(hit.x, hit.y, hit.z, BLOCK.PRIMED_TNT);
+          this.flushEdits();
+        }
+      }
       if (e.code === 'KeyV') this.toggleView();
       if (e.code === 'KeyF') {
         this.flying = !this.flying;
@@ -207,8 +228,7 @@ export class Game {
       if (!this.active || ![0, 2].includes(e.button)) return;
       e.preventDefault();
       if (this.locked) {
-        this.act(e.button);
-        this.hold = e.button;
+        this.hold = this.act(e.button) ? e.button : null;
         this.lastAction = performance.now() + 160;
       } else {
         this.drag = { x: e.clientX, y: e.clientY, button: e.button, travel: 0 };
@@ -289,10 +309,13 @@ export class Game {
   }
 
   save() {
+    this.flushEdits();
     this.options.onPlayerSave?.({
       ...this.player,
       flying: this.flying,
       thirdPerson: this.thirdPerson,
+      clock: this.clock.snapshot(),
+      wildlife: this.wildlife.snapshot(),
       hotbar: this.hotbar.map((m) => m.id),
       slot: this.slot,
     });
@@ -377,10 +400,17 @@ export class Game {
     const p = this.player,
       k = this.keys;
     const shift = k.has('ShiftLeft') || k.has('ShiftRight');
-    const columnX = Math.floor(p.x),
-      columnZ = Math.floor(p.z);
-    const swim = this.store.at(columnX, Math.floor(p.y + 0.05), columnZ) === BLOCK.WATER;
-    const speed = this.flying ? 11 : swim ? 3.4 : shift ? 7.4 : 4.6;
+    const liquid = this.flying ? null : sampleFluid(this.store, p.x, p.y + 0.05, p.z);
+    const swim = !!liquid;
+    const speed = this.flying
+      ? 11
+      : swim
+        ? liquid.kind === 'lava'
+          ? 1.9
+          : 3.4
+        : shift
+          ? 7.4
+          : 4.6;
     const ahead = Number(k.has('KeyW')) - Number(k.has('KeyS'));
     const strafe = Number(k.has('KeyD')) - Number(k.has('KeyA'));
     const norm = Math.hypot(ahead, strafe) || 1;
@@ -392,8 +422,15 @@ export class Game {
     );
     const sx = Math.sin(p.yaw),
       cz = Math.cos(p.yaw);
-    const clearX = this.move('x', ((ahead * sx + strafe * cz) * speed * dt) / norm);
-    const clearZ = this.move('z', ((strafe * sx - ahead * cz) * speed * dt) / norm);
+    this.running = shift && !swim && !this.flying && !!(ahead || strafe);
+    const clearX = this.move(
+      'x',
+      (((ahead * sx + strafe * cz) * speed) / norm + (liquid?.currentX ?? 0)) * dt,
+    );
+    const clearZ = this.move(
+      'z',
+      (((strafe * sx - ahead * cz) * speed) / norm + (liquid?.currentZ ?? 0)) * dt,
+    );
     if (this.flying) {
       this.move('y', (Number(k.has('Space')) - Number(shift)) * speed * dt);
     } else {
@@ -401,9 +438,7 @@ export class Game {
         // Keep propulsion until the feet breach the water. At a bank, a surface
         // kick supplies the same clearance as a land jump. Head collisions still apply.
         if (k.has('Space')) {
-          const surfaceKick =
-            (!clearX || !clearZ) &&
-            this.store.at(columnX, Math.floor(p.y + 0.9), columnZ) !== BLOCK.WATER;
+          const surfaceKick = (!clearX || !clearZ) && !sampleFluid(this.store, p.x, p.y + 0.9, p.z);
           this.velocity = surfaceKick ? JUMP_SPEED : 4.6;
         } else {
           this.velocity = Math.max(this.velocity - 6 * dt, -2.2);
@@ -411,7 +446,7 @@ export class Game {
       } else {
         this.velocity = Math.max(this.velocity - 23 * dt, -34);
       }
-      const moved = this.move('y', this.velocity * dt);
+      const moved = this.move('y', (this.velocity + (liquid?.currentY ?? 0)) * dt);
       this.grounded = !moved && this.velocity < 0;
       if (!moved) this.velocity = 0;
     }
@@ -419,7 +454,7 @@ export class Game {
 
   getEye() {
     const { x, y, z } = this.player;
-    return [x, y + EYE, z];
+    return [x, y + EYE + (this.thirdPerson ? 0 : (this.eyeOffset ?? 0)), z];
   }
 
   getView(eyes) {
@@ -431,39 +466,83 @@ export class Game {
     );
   }
 
-  getTarget() {
+  getTarget(includeLiquids = false) {
     const eyes = this.getEye();
-    return pickBlock(this.store, eyes, this.getView(eyes));
+    return pickBlock(this.store, eyes, this.getView(eyes), includeLiquids);
   }
 
-  act(button) {
-    const target = this.getTarget();
-    if (!target) return;
-    let position = target,
-      id = BLOCK.AIR;
-    if (button === 2) {
-      position = target.previous;
-      if (!position) return;
-      id = this.hotbar[this.slot].id;
-      const { x, y, z } = position,
-        p = this.player;
-      if (
-        MATERIALS[id].solid &&
-        x + 1 > p.x - HALF_WIDTH &&
-        x < p.x + HALF_WIDTH &&
-        z + 1 > p.z - HALF_WIDTH &&
-        z < p.z + HALF_WIDTH &&
-        y + 1 > p.y + 0.00001 &&
-        y < p.y + HEIGHT
-      )
-        return;
-    }
-    const { x, y, z } = position;
-    if (x < 0 || z < 0 || y < 0 || y >= WORLD_HEIGHT || x >= WORLD_SIZE || z >= WORLD_SIZE) return;
+  writeCell(x, y, z, id) {
     this.store.remember(x, y, z, id);
+    this.charges.track(x, y, z, id);
     this.renderer.invalidate(x, z);
-    this.options.onEdit?.(x + ',' + y + ',' + z, id);
+    this.pendingEdits.set([x, y, z].join(','), id);
     this.lastHud = 0;
+  }
+
+  editCell(x, y, z, id) {
+    this.writeCell(x, y, z, id);
+    this.fluids.changed(x, y, z);
+  }
+
+  flushEdits() {
+    if (!this.pendingEdits.size) return;
+    this.options.onEdits?.([...this.pendingEdits]);
+    this.pendingEdits.clear();
+  }
+
+  removeAt({ x, y, z, id }) {
+    // Remove the companion only if it still belongs to this fixture.
+    for (const cell of objectCells(x, y, z, id))
+      if (inBounds(cell) && this.store.at(cell.x, cell.y, cell.z) === cell.id)
+        this.editCell(cell.x, cell.y, cell.z, BLOCK.AIR);
+  }
+
+  canPlace(cell) {
+    if (!inBounds(cell)) return false;
+    const previous = this.store.at(cell.x, cell.y, cell.z);
+    if (previous !== BLOCK.AIR && !fluidInfo(previous)) return false;
+    const p = this.player,
+      { x, y, z } = cell;
+    return !(
+      MATERIALS[cell.id].solid &&
+      x + 1 > p.x - HALF_WIDTH &&
+      x < p.x + HALF_WIDTH &&
+      z + 1 > p.z - HALF_WIDTH &&
+      z < p.z + HALF_WIDTH &&
+      y + 1 > p.y + 0.00001 &&
+      y < p.y + HEIGHT
+    );
+  }
+
+  act(button, repeating = false) {
+    const eyes = this.getEye(),
+      view = this.getView(eyes);
+    const tool = this.hotbar[this.slot];
+    const target = pickBlock(this.store, eyes, view, !!fluidInfo(tool.id));
+    if (button === 0) {
+      const animal = this.wildlife.pick(eyes, view, target?.distance);
+      if (animal) {
+        if (repeating) return false;
+        this.wildlife.dismiss(animal);
+        this.save();
+        return false;
+      }
+    }
+    if (!target) return false;
+    if (button === 0) this.removeAt(target);
+    else {
+      const cell = target.previous;
+      if (!cell) return false;
+      if (tool.species) {
+        if (this.wildlife.spawn(tool.species, cell, this.player)) this.save();
+        return false;
+      }
+      const cells = placementCells(cell.x, cell.y, cell.z, tool.id, this.player.yaw);
+      if (!cells.every((part) => this.canPlace(part))) return false;
+      for (const part of cells) this.editCell(part.x, part.y, part.z, part.id);
+    }
+    this.flushEdits();
+    return !fluidInfo(tool.id) && !tool.fixture && tool.id !== BLOCK.TNT;
   }
 
   frame(now) {
@@ -479,28 +558,60 @@ export class Game {
     }
     // Small collision steps prevent a slow frame from carrying the player through a block.
     const simulationTime = Math.min(0.07, elapsed);
+    const wasGrounded = this.grounded;
+    const wasFalling = this.velocity < -2;
     let dt = simulationTime;
     while (dt > 0) {
       const slice = Math.min(1 / 100, dt);
       this.step(slice);
       dt -= slice;
     }
+    if (!this.reducedMotion) {
+      // Ease the first-person view through lift, descent and landing.
+      if (this.grounded && !wasGrounded && wasFalling) this.eyeOffset = -0.065;
+      const lift = this.flying
+        ? Number(this.keys.has('Space')) -
+          Number(this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'))
+        : clamp(this.velocity / JUMP_SPEED, -1, 1);
+      this.eyeOffset += (lift * 0.04 - this.eyeOffset) * (1 - Math.exp(-10 * simulationTime));
+    }
     if (this.hold !== null && now - this.lastAction > 185) {
-      this.act(this.hold);
+      if (!this.act(this.hold, true)) this.hold = null;
       this.lastAction = now;
     }
     const eyes = this.getEye();
     const view = this.getView(eyes);
-    const target = pickBlock(this.store, eyes, view);
-    const submerged = this.store.at(...view.eye.map(Math.floor)) === BLOCK.WATER;
+    this.clock.advance(elapsed);
+    this.charges.update(simulationTime, this);
+    this.fluids.update(simulationTime, this.player);
+    this.flushEdits();
+    const target = pickBlock(this.store, eyes, view, !!fluidInfo(this.hotbar[this.slot].id));
+    const submerged = sampleFluid(this.store, ...view.eye)?.kind === 'water';
     this.wildlife.update(simulationTime, this.player);
+    const lighting = this.clock.lighting();
     const actors = this.actorMesh.build(
       this.wildlife.animals,
       view.showAvatar ? this.player : null,
       simulationTime,
       view.eye,
+      {
+        flying: this.flying,
+        grounded: this.grounded,
+        velocity: this.velocity,
+        running: this.running,
+        sunlight: lighting.sunlight,
+      },
     );
-    this.renderer.draw(view.eye, view.basis, target, now / 1000, submerged, actors);
+    const underCrosshair = this.wildlife.pick(eyes, view, target?.distance);
+    this.renderer.draw(
+      view.eye,
+      view.basis,
+      underCrosshair ? null : target,
+      now / 1000,
+      submerged,
+      actors,
+      lighting,
+    );
     if (now - this.lastHud > 120) {
       const { x, y, z, yaw } = this.player;
       const degrees = ((((yaw * 180) / Math.PI) % 360) + 360) % 360;
@@ -511,7 +622,13 @@ export class Game {
         z: Math.floor(z),
         heading,
         degrees,
-        target: target ? MATERIALS[target.id].name : null,
+        target: underCrosshair
+          ? underCrosshair.species + ' · click to dismiss'
+          : target?.id === BLOCK.TNT
+            ? 'TNT · R to prime'
+            : target
+              ? MATERIALS[target.id].name
+              : null,
         slot: this.slot,
         fps: this.fps,
         biome: this.terrain.getColumn(x, z).biome,
