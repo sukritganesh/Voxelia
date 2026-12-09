@@ -1,0 +1,503 @@
+import { BLOCK, MATERIALS, WORLD_SIZE, CHUNK_SIZE, SEA_LEVEL } from './terrain.js';
+import { buildMesh } from './voxel-mesh.js';
+
+const RADIUS = 6;
+const FOCAL_LENGTH = 1 / Math.tan((72 * Math.PI) / 360);
+const CAMERA = `
+uniform vec3 eye, rightV, upV, forwardV;
+uniform vec2 lens;
+vec4 project(vec3 world) {
+  vec3 p = world - eye;
+  float depth = dot(p, forwardV);
+  return vec4(dot(p,rightV)*lens.x, dot(p,upV)*lens.y, 1.00016*depth - 0.08001, depth);
+}`;
+
+const terrainVertex = `
+attribute vec3 pos;
+attribute vec2 uv;
+attribute float face, material, shade;
+uniform vec3 origin;
+${CAMERA}
+varying vec2 tile;
+varying vec3 world;
+varying float side, kind, ao;
+void main() {
+  world = pos + origin;
+  tile = uv;
+  side = face;
+  kind = material;
+  ao = shade;
+  gl_Position = project(world);
+}`;
+
+function glColor(hex) {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return (
+    'vec3(' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => (c / 255).toFixed(4)).join(',') + ')'
+  );
+}
+const palette = MATERIALS.filter(Boolean)
+  .map((m) => 'if (id == ' + m.id + ') return ' + glColor(m.color) + ';')
+  .join('\n');
+const terrainFragment = `
+precision highp float;
+varying vec2 tile;
+varying vec3 world;
+varying float side, kind, ao;
+uniform vec3 eye;
+uniform float time, submerged;
+float hash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx)*.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec3 baseColor(int id) {
+  ${palette}
+  return vec3(0.6);
+}
+void main() {
+  int id = int(kind+.5);
+  int f = int(side+.5);
+  vec2 pix = floor(clamp(tile, .001, .999) * 16.);
+  vec2 block = floor(world.xz+vec2(.001)) + floor(world.y+.001)*vec2(3., 7.);
+  float grain = hash(pix + block * 12.);
+  float fleck = hash(floor(pix*.5) + block * 7.);
+  float variation = hash(block) - .5;
+  vec3 color = baseColor(id);
+  float pattern = (grain-.5)*.10 + (fleck-.5)*.065;
+  if (id == ${BLOCK.GRASS} && f != 2) {
+    if (f == 3 || pix.y < 9.0 + floor(hash(vec2(pix.x, block.x)) * 4.0)) {
+      color = baseColor(${BLOCK.DIRT});
+      if (fleck > .96) color = mix(color, baseColor(${BLOCK.STONE}), .33);
+    }
+  }
+  if (id == ${BLOCK.WOOD}) {
+    if (f == 2 || f == 3) {
+      float ring = mod(floor(max(abs(pix.x-7.5),abs(pix.y-7.5))),3.);
+      color = mix(color, vec3(.74,.55,.31), .55);
+      pattern += ring*.04;
+    } else {
+      pattern += (hash(vec2(pix.x, floor((pix.y + block.x)*.2))) - .5)*.19;
+    }
+  }
+  if (id == ${BLOCK.PLANKS}) {
+    float row = floor(pix.y/4.);
+    float joint = mod(pix.x + row*7.,16.);
+    if (mod(pix.y,4.) < .5 || joint < .5) color *= .72;
+  }
+  if (id == ${BLOCK.BRICK}) {
+    float row = floor(pix.y/4.);
+    if (mod(pix.y,4.) < .5 || mod(pix.x + row*4.,8.) < .5) color = mix(color,vec3(.65,.59,.50),.68);
+  }
+  if (id == ${BLOCK.GRAVEL}) pattern *= 2.3;
+  if (id == ${BLOCK.LEAVES}) {
+    pattern += (fleck-.5)*.16;
+    if (fleck < .1) color *= .80;
+  }
+  if (f == 6) {
+    float x = pix.x-7.5, y = pix.y;
+    if (id == ${BLOCK.FERN} || id == ${BLOCK.SCRUB}) {
+      float height = 10.5-abs(x-1.)*.5;
+      float branch = mod(y-abs(x)*.68+12.,3.);
+      if (!(abs(x) < 1.2 && y < 13.) && !(y < height && branch < 1.6 && y > abs(x)*.55)) discard;
+      color = id == ${BLOCK.SCRUB} ? baseColor(id)*(.7+.35*tile.y) : mix(vec3(.21,.37,.18), vec3(.46,.66,.25), tile.y);
+    } else {
+      bool leaf = floor((y+1.)*.5) == floor(abs(x)) && y < 6. && abs(x)<4.;
+      bool flower = (abs(x)<1.6 && y > 8. && y < 14.) || (abs(x)<3.6 && y > 9. && y < 13.);
+      if (!leaf && !flower && !(abs(x)<1. && y<12.)) discard;
+      color = flower ? (abs(x)<1.2 && abs(y-11.)<1.4 ? vec3(.93,.61,.17) : vec3(.97,.88,.60)) : vec3(.27,.44,.20);
+    }
+  }
+  float faceLight = f==2 ? 1.13 : f==0 ? .85 : f==1 ? .91 : f==3 ? .53 : f==4 ? 1.0 : f==5 ? .75 : 1.;
+  float distanceToEye = length(world - eye);
+  pattern *= 1.-.83*smoothstep(16.,66.,distanceToEye);
+  if (id == ${BLOCK.WATER}) {
+    vec2 waterPixel=floor(world.xz*12.)/12.;
+    float drift = sin(waterPixel.x*.62+waterPixel.y*.21+time*.44);
+    float ripple = sin(waterPixel.y*4.1+waterPixel.x*.71+drift+time*.85);
+    float glint = smoothstep(.86,.98,ripple)*smoothstep(.14,.92,drift);
+    color = mix(vec3(.38,.70,.62),vec3(.14,.46,.50),ao);
+    color *= 1.+.035*ripple;
+    if (f==2) color+=vec3(.09,.09,.07)*glint;
+    pattern *= .15;
+  }
+  color *= (faceLight + pattern + variation*.054) * mix(.77,1.,ao);
+  float fog = smoothstep(30.,165.,distanceToEye)*.92;
+  vec3 haze = vec3(.74,.83,.81);
+  if (submerged > .5) {
+    fog = max(fog,smoothstep(1.,20.,distanceToEye));
+    haze = vec3(.15,.43,.48);
+  }
+  gl_FragColor = vec4(mix(color, haze, fog), 1.);
+}`;
+
+const skyVertex = `attribute vec2 pos; varying vec2 screen; void main() {screen=pos; gl_Position=vec4(pos,1.,1.);}`;
+const skyFragment = `
+precision highp float;
+varying vec2 screen;
+uniform vec3 rightV, upV, forwardV, eye;
+uniform vec2 lens;
+uniform float time, submerged;
+float hash(vec2 p) {
+  vec3 v = fract(vec3(p.xyx)*.1031);
+  v += dot(v,v.yzx+33.33);
+  return fract((v.x+v.y)*v.z);
+}
+float noise(vec2 p) {
+  vec2 a=floor(p), b=fract(p); b=b*b*(3.-2.*b);
+  return mix(mix(hash(a),hash(a+vec2(1.,0.)),b.x),mix(hash(a+vec2(0.,1.)),hash(a+1.),b.x),b.y);
+}
+void main() {
+  vec3 ray = normalize(forwardV + rightV*screen.x/lens.x + upV*screen.y/lens.y);
+  vec3 sky = mix(vec3(.74,.83,.81),vec3(.32,.60,.77),smoothstep(-.015,.80,ray.y));
+  vec3 solar = normalize(vec3(-.48,.57,-.66));
+  float sun = dot(ray,solar);
+  sky += vec3(.17,.13,.06)*pow(max(sun,0.),15.);
+  if (sun>.9988) sky = vec3(1.,.97,.81);
+  if (ray.y > .015) {
+    vec2 cloud = floor((ray.xz * (90./ray.y) + eye.xz + vec2(time*.45,0.))*.20)*.12;
+    float field = noise(cloud*.5)*.75 + noise(cloud*1.5)*.25;
+    if (field>.62) sky = mix(sky,vec3(.93,.94,.87),smoothstep(.62,.74,field)*smoothstep(.02,.19,ray.y)*.75);
+  }
+  if (submerged>.5) sky=vec3(.15,.43,.48);
+  gl_FragColor=vec4(sky,1.);
+}`;
+const distantVertex = `
+attribute vec3 pos, tint;
+${CAMERA}
+varying vec3 color;
+varying vec3 offset;
+void main() {
+  color=tint; offset=pos-eye; gl_Position=project(pos);
+}`;
+const distantFragment = `
+precision mediump float;
+varying vec3 color;
+varying vec3 offset;
+uniform float submerged;
+void main() {
+  float dist=length(offset);
+  if (length(offset.xz)<65.) discard;
+  vec3 haze=vec3(.74,.83,.81);
+  float fog=smoothstep(30.,165.,dist)*.92;
+  if (submerged>.5) {haze=vec3(.15,.43,.48); fog=1.;}
+  gl_FragColor=vec4(mix(color,haze,fog),1.);
+}`;
+
+// Beyond the editable chunk ring, sample the same terrain at eight-metre
+// intervals. The distant land preserves mountain silhouettes while exploring.
+function distantLandscape(terrain, cx, cz) {
+  const step = 8,
+    span = 320,
+    width = (2 * span) / step + 1;
+  const samples = [],
+    output = [];
+  for (let iz = 0; iz < width; iz++)
+    for (let ix = 0; ix < width; ix++) {
+      const x = cx - span + ix * step,
+        z = cz - span + iz * step;
+      const column = terrain.getColumn(x, z);
+      samples.push({
+        x,
+        z,
+        y: Math.max(SEA_LEVEL, column.height) + 1,
+        id: column.height < SEA_LEVEL ? BLOCK.WATER : column.surface,
+      });
+    }
+  const colors = MATERIALS.map((m) =>
+    [1, 3, 5].map((i) => parseInt(m.color.slice(i, i + 2), 16) / 255),
+  );
+  for (let z = 0; z < width - 1; z++)
+    for (let x = 0; x < width - 1; x++) {
+      const i = z * width + x;
+      const a = samples[i],
+        b = samples[i + 1],
+        c = samples[i + width + 1],
+        d = samples[i + width];
+      if (a.x < 0 || a.z < 0 || c.x > WORLD_SIZE || c.z > WORLD_SIZE) continue;
+      const slopeX = (b.y - a.y) / step,
+        slopeZ = (d.y - a.y) / step;
+      const shade =
+        0.73 +
+        0.36 * Math.max(0, (0.9 + 0.32 * slopeX + 0.29 * slopeZ) / Math.hypot(1, slopeX, slopeZ));
+      for (const v of [a, d, c, a, c, b]) {
+        const col = colors[v.id];
+        output.push(v.x, v.y, v.z, col[0] * shade, col[1] * shade, col[2] * shade);
+      }
+    }
+  return new Float32Array(output);
+}
+const lineVertex = `attribute vec3 pos; uniform vec3 origin; ${CAMERA} void main(){gl_Position=project(origin+(pos-.5)*1.006+.5);}`;
+const lineFragment = `precision mediump float; void main(){gl_FragColor=vec4(1.,.89,.56,.94);}`;
+
+function createProgram(gl, vs, fs, attributes, uniforms) {
+  const shaders = [];
+  const program = gl.createProgram();
+  try {
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, vs],
+      [gl.FRAGMENT_SHADER, fs],
+    ]) {
+      const shader = gl.createShader(type);
+      shaders.push(shader);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+        throw new Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+      throw new Error(gl.getProgramInfoLog(program));
+  } catch (error) {
+    gl.deleteProgram(program);
+    throw error;
+  } finally {
+    for (const s of shaders) gl.deleteShader(s);
+  }
+  const result = { program };
+  for (const a of attributes) result[a] = gl.getAttribLocation(program, a);
+  for (const u of uniforms) result[u] = gl.getUniformLocation(program, u);
+  return result;
+}
+
+function makeBuffer(gl, data) {
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  return buffer;
+}
+
+function lineVertices() {
+  const points = [];
+  for (let a = 0; a < 3; a++)
+    for (let b = 0; b < 2; b++)
+      for (let c = 0; c < 2; c++) {
+        const p = [0, 0, 0];
+        p[(a + 1) % 3] = b;
+        p[(a + 2) % 3] = c;
+        points.push(...p);
+        p[a] = 1;
+        points.push(...p);
+      }
+  return new Float32Array(points);
+}
+
+export function viewBasis(yaw, pitch) {
+  const s = Math.sin(yaw),
+    c = Math.cos(yaw),
+    a = Math.sin(pitch),
+    b = Math.cos(pitch);
+  return { right: [c, 0, s], up: [-s * a, b, c * a], forward: [s * b, a, -c * b] };
+}
+
+export class VoxelRenderer {
+  constructor(canvas, store) {
+    const gl = canvas.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      powerPreference: 'high-performance',
+    });
+    if (!gl)
+      throw new Error(
+        'Voxelia needs WebGL. Enable hardware acceleration in your browser, then reload.',
+      );
+    this.canvas = canvas;
+    this.gl = gl;
+    this.store = store;
+    this.meshes = new Map();
+    this.queue = [];
+    this.center = '';
+    const camera = ['eye', 'lens', 'rightV', 'upV', 'forwardV'];
+    this.terrain = createProgram(
+      gl,
+      terrainVertex,
+      terrainFragment,
+      ['pos', 'uv', 'face', 'material', 'shade'],
+      [...camera, 'origin', 'time', 'submerged'],
+    );
+    this.sky = createProgram(gl, skyVertex, skyFragment, ['pos'], [...camera, 'time', 'submerged']);
+    this.line = createProgram(gl, lineVertex, lineFragment, ['pos'], [...camera, 'origin']);
+    this.distant = createProgram(
+      gl,
+      distantVertex,
+      distantFragment,
+      ['pos', 'tint'],
+      [...camera, 'submerged'],
+    );
+    this.landscape = null;
+    this.skyData = makeBuffer(gl, new Float32Array([-1, -1, 3, -1, -1, 3]));
+    this.lineData = makeBuffer(gl, lineVertices());
+  }
+
+  invalidate(x, z) {
+    const cx = Math.floor(x / CHUNK_SIZE),
+      cz = Math.floor(z / CHUNK_SIZE);
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx && x % CHUNK_SIZE !== (dx < 0 ? 0 : CHUNK_SIZE - 1)) continue;
+        if (dz && z % CHUNK_SIZE !== (dz < 0 ? 0 : CHUNK_SIZE - 1)) continue;
+        const key = cx + dx + ',' + (cz + dz),
+          existing = this.meshes.get(key);
+        if (existing) {
+          this.gl.deleteBuffer(existing.buffer);
+          this.meshes.delete(key);
+        }
+      }
+    this.center = '';
+  }
+
+  stream(eye, forward) {
+    const cx = Math.floor(eye[0] / CHUNK_SIZE),
+      cz = Math.floor(eye[2] / CHUNK_SIZE);
+    const farX = Math.floor(cx / 4) * 64,
+      farZ = Math.floor(cz / 4) * 64;
+    if (this.landscape?.x !== farX || this.landscape?.z !== farZ) {
+      if (this.landscape) this.gl.deleteBuffer(this.landscape.buffer);
+      const data = distantLandscape(this.store.terrain, farX, farZ);
+      this.landscape = {
+        x: farX,
+        z: farZ,
+        buffer: makeBuffer(this.gl, data),
+        count: data.length / 6,
+      };
+    }
+    const center = cx + ',' + cz;
+    if (center !== this.center) {
+      this.center = center;
+      this.queue = [];
+      for (const [key, mesh] of this.meshes)
+        if (Math.hypot(mesh.cx - cx, mesh.cz - cz) > RADIUS + 1) {
+          this.gl.deleteBuffer(mesh.buffer);
+          this.meshes.delete(key);
+        }
+      this.store.trim(cx, cz, RADIUS + 2);
+      for (let dz = -RADIUS; dz <= RADIUS; dz++)
+        for (let dx = -RADIUS; dx <= RADIUS; dx++) {
+          const x = cx + dx,
+            z = cz + dz,
+            d = Math.hypot(dx, dz);
+          const key = x + ',' + z;
+          if (
+            d > RADIUS + 0.2 ||
+            this.meshes.has(key) ||
+            x < 0 ||
+            z < 0 ||
+            (x + 1) * CHUNK_SIZE > WORLD_SIZE ||
+            (z + 1) * CHUNK_SIZE > WORLD_SIZE
+          )
+            continue;
+          this.queue.push({
+            cx: x,
+            cz: z,
+            key,
+            priority: d - (dx * forward[0] + dz * forward[2]) * 0.41,
+          });
+        }
+      this.queue.sort((a, b) => b.priority - a.priority);
+    }
+    const deadline = performance.now() + 4;
+    let added = 0;
+    while (this.queue.length && added < 3 && (added === 0 || performance.now() < deadline)) {
+      const chunk = this.queue.pop();
+      const data = buildMesh(this.store, chunk.cx, chunk.cz);
+      this.meshes.set(chunk.key, {
+        ...chunk,
+        buffer: makeBuffer(this.gl, data),
+        count: data.length / 8,
+      });
+      added++;
+    }
+  }
+
+  draw(eye, basis, target, time, submerged) {
+    const { gl, canvas } = this;
+    const ratio = Math.min(
+      window.devicePixelRatio || 1,
+      1.5,
+      1920 / Math.max(1, canvas.clientWidth),
+    );
+    const w = Math.max(1, Math.round(canvas.clientWidth * ratio)),
+      h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    gl.viewport(0, 0, w, h);
+    this.stream(eye, basis.forward);
+    const setup = (p) => {
+      gl.useProgram(p.program);
+      gl.uniform3fv(p.eye, eye);
+      gl.uniform3fv(p.rightV, basis.right);
+      gl.uniform3fv(p.upV, basis.up);
+      gl.uniform3fv(p.forwardV, basis.forward);
+      gl.uniform2f(p.lens, (FOCAL_LENGTH * h) / w, FOCAL_LENGTH);
+    };
+    const bind = (index, n, stride, offset) => {
+      gl.enableVertexAttribArray(index);
+      gl.vertexAttribPointer(index, n, gl.FLOAT, false, stride, offset);
+    };
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    setup(this.sky);
+    gl.uniform1f(this.sky.time, time);
+    gl.uniform1f(this.sky.submerged, +submerged);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.skyData);
+    bind(this.sky.pos, 2, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disableVertexAttribArray(this.sky.pos);
+    gl.enable(gl.DEPTH_TEST);
+    const far = this.distant;
+    setup(far);
+    gl.uniform1f(far.submerged, +submerged);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.landscape.buffer);
+    bind(far.pos, 3, 24, 0);
+    bind(far.tint, 3, 24, 12);
+    gl.drawArrays(gl.TRIANGLES, 0, this.landscape.count);
+    gl.disableVertexAttribArray(far.pos);
+    gl.disableVertexAttribArray(far.tint);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const t = this.terrain;
+    setup(t);
+    gl.uniform1f(t.time, time);
+    gl.uniform1f(t.submerged, +submerged);
+    for (const m of this.meshes.values()) {
+      if (!m.count) continue;
+      const ox = m.cx * CHUNK_SIZE,
+        oz = m.cz * CHUNK_SIZE;
+      const dx = ox + CHUNK_SIZE / 2 - eye[0],
+        dz = oz + CHUNK_SIZE / 2 - eye[2];
+      if (Math.abs(basis.forward[1]) < 0.45 && dx * basis.forward[0] + dz * basis.forward[2] < -18)
+        continue;
+      gl.uniform3f(t.origin, ox, 0, oz);
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.buffer);
+      bind(t.pos, 3, 32, 0);
+      bind(t.uv, 2, 32, 12);
+      bind(t.face, 1, 32, 20);
+      bind(t.material, 1, 32, 24);
+      bind(t.shade, 1, 32, 28);
+      gl.drawArrays(gl.TRIANGLES, 0, m.count);
+    }
+    for (const a of [t.pos, t.uv, t.face, t.material, t.shade]) gl.disableVertexAttribArray(a);
+    if (target) {
+      setup(this.line);
+      gl.uniform3f(this.line.origin, target.x, target.y, target.z);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineData);
+      bind(this.line.pos, 3, 0, 0);
+      gl.drawArrays(gl.LINES, 0, 24);
+      gl.disableVertexAttribArray(this.line.pos);
+    }
+  }
+
+  dispose() {
+    for (const m of this.meshes.values()) this.gl.deleteBuffer(m.buffer);
+    this.gl.deleteBuffer(this.skyData);
+    this.gl.deleteBuffer(this.lineData);
+    if (this.landscape) this.gl.deleteBuffer(this.landscape.buffer);
+    for (const p of [this.terrain, this.sky, this.line, this.distant])
+      this.gl.deleteProgram(p.program);
+    this.meshes.clear();
+    this.queue.length = 0;
+  }
+}
