@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#141615" />
+    <meta
+      name="description"
+      content="Explore, generate, and build in Voxelia, a local-first voxel sandbox."
+    />
+    <title>Voxelia — World launcher</title>
+    <link rel="icon" href="./assets/voxelia.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="./assets/fonts/barlow-latin-700-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="launcher">
+      <header class="topbar">
+        <div class="top-inner">
+          <a href="#worlds" class="brand" aria-label="Voxelia world launcher"
+            ><img src="./assets/voxelia.svg" alt="" /><span>VOXELIA</span></a
+          >
+          <span class="nav-divider"></span>
+          <nav aria-label="Main navigation">
+            <button class="nav-btn active" id="world-nav" aria-current="page">
+              <i data-icon="worlds"></i> Worlds</button
+            ><button class="nav-btn" id="guide-nav"><i data-icon="book"></i> Field guide</button>
+          </nav>
+          <div class="engine-status"><b class="light"></b>ENGINE ONLINE</div>
+          <button
+            class="icon-btn header-settings"
+            id="settings"
+            aria-label="Settings"
+            title="Settings"
+          >
+            <i data-icon="settings"></i>
+          </button>
+        </div>
+      </header>
+      <main class="workspace" id="worlds">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow amber">
+              <span class="signal" aria-hidden="true"></span> LOCAL WORKSPACE
+            </div>
+            <h1>World launcher</h1>
+            <p>Select a world to explore, or generate a new one.</p>
+          </div>
+          <button class="btn create-top" id="create-world">
+            <i data-icon="plus"></i> Create world
+          </button>
+        </div>
+        <div class="dashboard">
+          <article class="preview-panel panel" aria-labelledby="world-title">
+            <div class="viewport" id="viewport">
+              <div class="iso-grid"></div>
+              <div class="scan-grid"></div>
+              <canvas
+                id="diorama"
+                aria-label="Isometric terrain diorama of the selected biome"
+              ></canvas>
+              <div class="view-label"><i data-icon="scan"></i> TERRAIN PREVIEW</div>
+              <button
+                class="view-expand"
+                id="expand"
+                title="Enlarge terrain preview"
+                aria-label="Enlarge terrain preview"
+              >
+                <i data-icon="expand"></i>
+              </button>
+              <div class="rmark rmark-l"></div>
+              <div class="rmark rmark-r"></div>
+              <svg
+                class="axis"
+                width="45"
+                height="43"
+                viewBox="0 0 45 43"
+                aria-label="Isometric axes"
+              >
+                <g stroke-width="1.4" fill="none">
+                  <path d="M19 27V10" stroke="#c1c7b5" />
+                  <path d="m19 27 14 7" stroke="#c8974d" />
+                  <path d="M19 27 6 34" stroke="#80a99b" />
+                </g>
+                <g fill="#b5b9ad" font-family="monospace" font-size="7">
+                  <text x="17" y="8">Y</text>
+                  <text x="35" y="37">X</text>
+                  <text x="0" y="37">Z</text>
+                </g>
+              </svg>
+              <div class="projection">ORTHOGRAPHIC</div>
+            </div>
+            <div class="world-details">
+              <div class="world-copy">
+                <div class="eyebrow amber">
+                  <span class="dot-square"></span> <span id="world-id">WORLD / 001</span>
+                </div>
+                <h2 id="world-title">Alder Reach</h2>
+                <p id="world-description">Pine-covered highlands cut by winding rivers.</p>
+              </div>
+              <button class="btn launch" id="launch"><i data-icon="play"></i> Launch world</button>
+            </div>
+            <dl class="metadata">
+              <div>
+                <dt><i data-icon="seed"></i> WORLD SEED</dt>
+                <dd id="seed-meta">708241</dd>
+              </div>
+              <div>
+                <dt><i data-icon="size"></i> DIMENSIONS</dt>
+                <dd>4096 × 256 × 4096</dd>
+              </div>
+              <div>
+                <dt><i data-icon="cube"></i> BLOCK SCALE</dt>
+                <dd>1 m³</dd>
+              </div>
+            </dl>
+          </article>
+          <aside class="sidebar">
+            <section class="panel library" aria-labelledby="library-title">
+              <div class="section-head">
+                <h2 id="library-title"><i data-icon="layers"></i> World library</h2>
+                <span class="count" id="world-count">03</span>
+              </div>
+              <div id="world-list" aria-label="Local worlds"></div>
+            </section>
+            <section class="panel controls-panel">
+              <div class="section-head">
+                <h2><i data-icon="keyboard"></i> Quick controls</h2>
+              </div>
+              <div class="quick-keys">
+                <div>
+                  <span>Move</span
+                  ><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+                </div>
+                <div>
+                  <span>Jump</span><span class="keys"><kbd>Space</kbd></span>
+                </div>
+                <div>
+                  <span>Break / place</span
+                  ><span class="keys"><kbd>LMB</kbd><b>/</b><kbd>RMB</kbd></span>
+                </div>
+                <div>
+                  <span>Choose material</span
+                  ><span class="keys"><kbd>1</kbd><b>–</b><kbd>9</kbd></span>
+                </div>
+              </div>
+              <button class="guide-link" id="all-controls">
+                View field guide <i data-icon="external"></i>
+              </button>
+            </section>
+          </aside>
+        </div>
+        <footer>
+          <span
+            ><i data-icon="disk"></i> <span id="storage-status">Worlds stored locally</span></span
+          >
+          <div class="footer-code">
+            <span class="stripes"></span> VOXELIA <span>/</span> BUILD 0.1.0
+          </div>
+        </footer>
+      </main>
+    </div>
+    <section id="play-screen" aria-label="Game" hidden>
+      <canvas id="game-canvas" aria-label="First-person voxel world" tabindex="0"></canvas>
+      <div class="game-hud">
+        <div class="hud-top">
+          <div class="hud-card">
+            <span class="eyebrow amber"><span class="dot-square"></span> VOXELIA</span
+            ><strong id="hud-world"></strong><small id="hud-position"></small>
+          </div>
+          <button id="pause" aria-label="Pause game" class="hud-button">
+            <i data-icon="pause"></i>
+          </button>
+        </div>
+        <div class="crosshair"></div>
+        <div class="hud-bottom">
+          <div class="hud-mode" id="hud-mode"></div>
+          <div class="hotbar" id="hotbar"></div>
+          <span id="hud-material"></span>
+        </div>
+      </div>
+    </section>
+    <dialog id="dialog">
+      <div class="modal-head">
+        <span class="eyebrow amber"><i data-icon="cube"></i> VOXELIA</span
+        ><button id="close-dialog" class="icon-btn" aria-label="Close dialog">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <div id="dialog-content"></div>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
+    <noscript>Enable JavaScript to play Voxelia.</noscript>
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
