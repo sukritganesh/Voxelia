@@ -12,3 +12,20 @@ jobs:
           node-version: 22
       - run: npm run check
       - run: npm test
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix qa
+      - name: Exercise building and saving in Chrome
+        shell: bash
+        run: |
+          npm start > "$RUNNER_TEMP/voxelia.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --fail --silent --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ -o /dev/null
+          CHROME_BIN="$(command -v google-chrome)" npm test --prefix qa
