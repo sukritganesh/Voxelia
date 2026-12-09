@@ -5,6 +5,7 @@ import { verifyWorldClock } from './clock.mjs';
 import { verifyWildlife } from './wildlife.mjs';
 import { verifyFluids } from './fluids.mjs';
 import { verifySandbox } from './sandbox.mjs';
+import { verifyAtlas } from './atlas.mjs';
 
 const browser = await chromium.launch({
   headless: true,
@@ -51,7 +52,11 @@ try {
   await page.locator('.world-row').first().waitFor();
   await page.getByRole('button', { name: 'Create world' }).click();
   await page.getByLabel('World name').fill('Kiln Yard');
+  await page.getByLabel('Sea level').fill('768');
+  await page.getByRole('button', { name: 'Lake Tahoe', exact: true }).click();
+  assert.equal(await page.getByLabel('Sea level').isDisabled(), true);
   await page.getByRole('button', { name: 'Mesa', exact: true }).click();
+  assert.equal(await page.getByLabel('Sea level').inputValue(), '768');
   await page.getByLabel('World seed').fill('320886');
   await page.getByRole('button', { name: 'Generate world' }).click();
   await page.waitForFunction(
@@ -66,6 +71,7 @@ try {
   const altitude = await page
     .locator('#hud-position')
     .evaluate((el) => Number(el.textContent.match(/Y (\d+)/)[1]));
+  assert.ok(altitude >= 768);
   await page.keyboard.press('f');
   await page.keyboard.down('Space');
   await page.waitForFunction((base) => {
@@ -149,6 +155,7 @@ try {
   await verifyWildlife(browser);
   await verifyFluids(browser);
   await verifyWorldClock(browser);
+  await verifyAtlas(browser);
 } finally {
   await browser.close();
 }

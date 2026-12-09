@@ -40,6 +40,7 @@ for arch in amd64 arm64; do
   install -m 0644 "$root/packaging/linux/README.txt" "$bundle/README.txt"
   install -m 0644 "$root/assets/fonts/"*-LICENSE.txt "$bundle/licenses/"
   install -m 0644 "$go_license" "$bundle/licenses/Go-LICENSE.txt"
+  install -m 0644 "$root/assets/tahoe/CREDITS.txt" "$bundle/licenses/Tahoe-credits.txt"
   archive="$name.tar.gz"
   tar --sort=name --format=gnu --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \
     -C "$work" -cf - "$name" | gzip -n -9 > "$work/archives/$archive"

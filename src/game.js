@@ -544,7 +544,10 @@ export class Game {
       if (edits) this.replaceEditWindow(edits, null, preview.edits);
       const p = this.player;
       p.y = landing.y;
-      if (Number.isFinite(yaw)) p.yaw = yaw;
+      if (Number.isFinite(yaw)) {
+        p.yaw = yaw;
+        p.pitch = -0.14;
+      }
       this.velocity = 0;
       this.grounded = false;
       this.eyeOffset = 0;

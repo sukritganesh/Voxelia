@@ -7,6 +7,7 @@ import { Wildlife } from '../src/actors.js';
 import { Charges } from '../src/tnt.js';
 import { WorldClock } from '../src/world-clock.js';
 import { editRegionKey, nearbyRegions } from '../src/edit-regions.js';
+import { cameraView, viewBasis } from '../src/camera.js';
 
 const minimum = -(10n ** 20n) / 2n,
   maximum = -minimum - 1n;
@@ -53,9 +54,21 @@ function simulation() {
   return { game, records, snapshot: () => snapshot };
 }
 
+test('the chase camera crosses negative local axes and retracts at the true world edge', () => {
+  const { game } = simulation();
+  const basis = viewBasis(0, 0);
+  const eyes = [-10.5, 1999, -10.5];
+  assert.ok(cameraView(game.store, eyes, basis, true).showAvatar);
+  game.terrain.setOrigin({ x: 0, z: maximum - 15n });
+  assert.equal(cameraView(game.store, [1, 1999, 15.6], basis, true).showAvatar, false);
+});
+
 test('travel keeps adjacent outermost metres distinct, pages writes back, and preserves fractional animal positions', async () => {
   const { game, records, snapshot } = simulation();
-  await game.travelTo(maximum, minimum);
+  game.player.pitch = -1.5;
+  await game.travelTo(maximum, minimum, 1);
+  assert.equal(game.player.pitch, -0.14);
+  assert.equal(game.player.yaw, 1);
   assert.deepEqual(game.worldPosition(), { x: String(maximum), z: String(minimum) });
   assert.equal(game.player.x, 15.5);
   assert.equal(game.player.z, 0.5);

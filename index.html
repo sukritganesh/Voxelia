@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./src/material-picker.css" />
     <link rel="stylesheet" href="./src/clock-panel.css" />
+    <link rel="stylesheet" href="./src/world-atlas.css" />
   </head>
   <body>
     <div id="launcher">
@@ -67,6 +68,7 @@
                 id="diorama"
                 aria-label="Isometric terrain diorama of the selected biome"
               ></canvas>
+              <div id="survey-preview" hidden></div>
               <div class="view-label"><i data-icon="scan"></i> TERRAIN PREVIEW</div>
               <button
                 class="view-expand"
@@ -101,21 +103,21 @@
             <div class="world-details">
               <div class="world-copy">
                 <div class="eyebrow amber">
-                  <span class="dot-square"></span> <span id="world-id">WORLD / 001</span>
+                  <span class="dot-square"></span> <span id="world-id">WORLD / 004</span>
                 </div>
-                <h2 id="world-title">Alder Reach</h2>
-                <p id="world-description">Pine-covered highlands cut by winding rivers.</p>
+                <h2 id="world-title">Lake Tahoe Basin</h2>
+                <p id="world-description">Explore the lakebed, forested shores and granite ridges of the Tahoe basin.</p>
               </div>
               <button class="btn launch" id="launch"><i data-icon="play"></i> Launch world</button>
             </div>
             <dl class="metadata">
               <div>
                 <dt><i data-icon="seed"></i> WORLD SEED</dt>
-                <dd id="seed-meta">708241</dd>
+                <dd id="seed-meta">Tahoe</dd>
               </div>
               <div>
                 <dt><i data-icon="size"></i> DIMENSIONS</dt>
-                <dd>4096 × 256 × 4096</dd>
+                <dd id="size-meta">10²⁰ × 2048 × 10²⁰</dd>
               </div>
               <div>
                 <dt><i data-icon="cube"></i> BLOCK SCALE</dt>
@@ -127,7 +129,7 @@
             <section class="panel library" aria-labelledby="library-title">
               <div class="section-head">
                 <h2 id="library-title"><i data-icon="layers"></i> World library</h2>
-                <span class="count" id="world-count">03</span>
+                <span class="count" id="world-count">04</span>
               </div>
               <div id="world-list" aria-label="Local worlds"></div>
             </section>
@@ -162,7 +164,7 @@
             ><i data-icon="disk"></i> <span id="storage-status">Worlds stored locally</span></span
           >
           <div class="footer-code">
-            <span class="stripes"></span> VOXELIA <span>/</span> BUILD 0.3.0
+            <span class="stripes"></span> VOXELIA <span>/</span> BUILD 0.4.0-PREVIEW.1
           </div>
         </footer>
       </main>
@@ -188,6 +190,7 @@
           <div class="hotbar" id="hotbar"></div>
           <div class="hotbar-tools">
             <button id="hud-palette" title="Open material palette"><kbd>E</kbd> Materials</button>
+            <button id="hud-atlas" title="Open world atlas" hidden><kbd>M</kbd> Atlas</button>
             <span id="hud-material"></span>
             <button id="hud-view" title="Toggle first- and third-person view">
               <kbd>V</kbd> <span id="view-label">Third person</span>

@@ -4,12 +4,19 @@ import { renderDiorama } from './diorama.js';
 import { drawThumbnail } from './thumbnail.js';
 import { openWorldStorage } from './storage.js';
 import { Game } from './game.js';
-import { MATERIALS } from './terrain.js';
+import { MATERIALS, MIN_SEA_LEVEL, MAX_SEA_LEVEL, SEA_LEVEL } from './terrain.js';
 import { materialIcon } from './material-icon.js';
 import { mountMaterialPicker } from './material-picker.js';
+import { loadTahoeSurvey, TAHOE_SEA_LEVEL, TAHOE_DATUM, TAHOE_BOUNDS } from './tahoe-terrain.js';
+import { mountSurveyPlate, mountTravelPanel } from './world-atlas.js';
 
 const $ = (selector) => document.querySelector(selector);
 const presets = {
+  tahoe: {
+    name: 'Lake Tahoe',
+    biome: 'Sierra Nevada · surveyed terrain',
+    description: 'Explore the lakebed, forested shores and granite ridges of the Tahoe basin.',
+  },
   highlands: {
     name: 'Highlands',
     biome: 'Temperate forest',
@@ -27,6 +34,14 @@ const presets = {
   },
 };
 const starters = [
+  {
+    id: 'lake-tahoe',
+    serial: 4,
+    name: 'Lake Tahoe Basin',
+    preset: 'tahoe',
+    seed: 'Tahoe',
+    format: 2,
+  },
   { id: 'alder-reach', serial: 1, name: 'Alder Reach', preset: 'highlands', seed: '708241' },
   { id: 'ember-mesa', serial: 2, name: 'Ember Mesa', preset: 'mesa', seed: '320886' },
   { id: 'frostline', serial: 3, name: 'Frostline', preset: 'alpine', seed: '916054' },
@@ -62,6 +77,8 @@ let worlds = [...starters],
   game,
   activeWorld;
 let paletteFromPause = false;
+let atlasFromPause = false;
+let leaving = false;
 let modalKind = '',
   noticeTimer,
   resizeFrame,
@@ -83,7 +100,16 @@ function saveFailed() {
   storageWarning = true;
 }
 function renderPreview(canvas = $('#diorama')) {
+  if (selected.preset === 'tahoe') return;
   renderDiorama(canvas, { seed: selected.seed, biome: selected.preset });
+}
+function thumbnail(canvas, preset, seed) {
+  if (preset !== 'tahoe') return drawThumbnail(canvas, preset, seed);
+  const image = document.createElement('img');
+  image.src = './assets/tahoe/overview.webp';
+  image.alt = '';
+  image.className = canvas.className + ' tahoe-thumb';
+  canvas.replaceWith(image);
 }
 function updateWorlds() {
   const list = $('#world-list');
@@ -96,13 +122,14 @@ function updateWorlds() {
     row.setAttribute('aria-pressed', String(chosen));
     row.innerHTML = `<canvas class="world-thumb" aria-hidden="true"></canvas><span class="world-row-copy"><strong></strong><small></small></span><span class="select-icon">${icon('right')}</span>`;
     row.querySelector('strong').textContent = world.name;
-    row.querySelector('small').textContent = presets[world.preset].biome;
+    row.querySelector('small').textContent =
+      (world.format === 2 ? '' : 'Classic · ') + presets[world.preset].biome;
     row.onclick = () => {
       select(world);
       list.children[worlds.indexOf(world)]?.focus({ preventScroll: true });
     };
     list.append(row);
-    drawThumbnail(row.querySelector('canvas'), world.preset, world.seed);
+    thumbnail(row.querySelector('canvas'), world.preset, world.seed);
   }
 }
 function select(world) {
@@ -113,18 +140,25 @@ function select(world) {
   $('#world-description').textContent = presets[world.preset].description;
   $('#seed-meta').textContent = world.seed;
   $('#seed-meta').title = world.seed;
+  $('#size-meta').textContent = world.format === 2 ? '10²⁰ × 2048 × 10²⁰' : '4096 × 256 × 4096';
+  const isTahoe = world.preset === 'tahoe';
+  $('#viewport').classList.toggle('survey-view', isTahoe);
+  $('#survey-preview').hidden = !isTahoe;
+  if (isTahoe) mountSurveyPlate($('#survey-preview'));
   updateWorlds();
   renderPreview();
 }
 function openModal(kind, html, label) {
   modalKind = kind;
   dialog.classList.toggle('preview-dialog', kind === 'preview');
+  dialog.classList.toggle('travel-dialog', kind === 'travel' && activeWorld?.preset === 'tahoe');
   content.innerHTML = html;
   dialog.setAttribute('aria-label', label);
   if (!dialog.open) dialog.showModal();
 }
 // Return to the screen that opened the palette, including when opened during play.
 function dismiss() {
+  if (leaving) return;
   if (game && modalKind === 'materials') {
     if (paletteFromPause) showPause();
     else resumeGame();
@@ -134,7 +168,9 @@ function dismiss() {
     resumeGame();
     return;
   }
-  if (game && ['guide', 'settings'].includes(modalKind)) {
+  if (game && ['guide', 'settings', 'travel'].includes(modalKind)) {
+    if (modalKind === 'travel' && content.getAttribute('aria-busy') === 'true') return;
+    if (modalKind === 'travel' && !atlasFromPause) return resumeGame();
     showPause();
     return;
   }
@@ -149,10 +185,12 @@ function setupCreation() {
     <form id="new-form"><div class="field"><label for="world-name">World name</label><input id="world-name" maxlength="42" placeholder="Name your world" required autocomplete="off"></div>
     <div class="field"><div class="field-title" id="preset-label">Terrain preset</div><div class="preset-grid" role="group" aria-labelledby="preset-label"></div></div>
     <div class="field"><label for="new-seed">World seed</label><div class="seed-input"><input id="new-seed" maxlength="60" value="${defaultSeed}" placeholder="Random seed"><button type="button" class="icon-btn" id="shuffle" aria-label="Randomize seed">${icon('shuffle')}</button></div></div>
+    <div class="field"><label for="sea-level">Sea level (blocks above the world floor)</label><input id="sea-level" type="number" min="${MIN_SEA_LEVEL}" max="${MAX_SEA_LEVEL}" value="${SEA_LEVEL}" required step="1" aria-describedby="sea-help"><small id="sea-help" class="graphics-help">Set a higher shoreline for more room underground.</small></div>
     <p class="form-error" role="status" id="form-error"></p><div class="form-actions"><button type="button" class="btn" id="cancel-create">Cancel</button><button class="btn primary" id="submit-world" type="submit">${icon('plus', 16)} Generate world</button></div></form>`,
     'Create world',
   );
   let preset = 'highlands';
+  let proceduralLevel = String(SEA_LEVEL);
   const holder = $('.preset-grid');
   for (const [key, data] of Object.entries(presets)) {
     const option = document.createElement('button');
@@ -161,12 +199,20 @@ function setupCreation() {
     option.setAttribute('aria-pressed', String(key === preset));
     option.innerHTML = `<canvas aria-hidden="true"></canvas><span>${data.name}</span>`;
     option.onclick = () => {
+      const level = $('#sea-level');
+      if (preset !== 'tahoe') proceduralLevel = level.value;
       preset = key;
+      level.disabled = key === 'tahoe';
+      level.value = key === 'tahoe' ? String(TAHOE_SEA_LEVEL) : proceduralLevel;
+      $('#sea-help').textContent =
+        key === 'tahoe'
+          ? 'The survey fixes the shoreline and lakebed elevations.'
+          : 'Set a higher shoreline for more room underground.';
       for (const other of holder.children)
         other.setAttribute('aria-pressed', String(other === option));
     };
     holder.append(option);
-    drawThumbnail(
+    thumbnail(
       option.querySelector('canvas'),
       key,
       starters.find((world) => world.preset === key).seed,
@@ -196,6 +242,8 @@ function setupCreation() {
       serial: 1 + Math.max(...worlds.map((w) => w.serial)),
       name,
       preset,
+      format: 2,
+      seaLevel: Number($('#sea-level').value),
       seed: $('#new-seed').value.trim() || randomSeed(),
       created,
     };
@@ -231,6 +279,7 @@ const controls = [
   ['Prime targeted TNT', ['R']],
   ['Select hotbar slot', ['1', '–', '9', '/', 'Wheel']],
   ['Material palette', ['E']],
+  ['World atlas (expanded worlds)', ['M']],
   ['Switch camera', ['V']],
   ['Pause / release mouse', ['Esc']],
 ];
@@ -300,6 +349,15 @@ function showSettings() {
   $('#done-settings').onclick = dismiss;
 }
 function showPreview() {
+  if (selected.preset === 'tahoe') {
+    openModal(
+      'preview',
+      '<div id="large-survey" class="enlarged-survey"></div>',
+      'Lake Tahoe relief map',
+    );
+    mountSurveyPlate($('#large-survey'));
+    return;
+  }
   openModal(
     'preview',
     '<div class="viewport enlarged-view"><div class="iso-grid"></div><canvas id="large-preview" aria-label="Enlarged terrain diorama"></canvas></div><div class="preview-caption"><strong></strong><span>Biome study</span></div>',
@@ -330,7 +388,20 @@ function selectSlot(slot) {
 }
 function updateHud(hud) {
   const info = [hud.heading];
-  if (settings.coordinates) info.push(`X ${hud.x}  Y ${hud.y}  Z ${hud.z}`);
+  if (settings.coordinates) {
+    info.push(`X ${hud.x}  Y ${hud.y}  Z ${hud.z}`);
+    if (activeWorld.preset === 'tahoe') {
+      const x = BigInt(hud.x),
+        z = BigInt(hud.z);
+      if (
+        x >= TAHOE_BOUNDS.minX &&
+        x <= TAHOE_BOUNDS.maxX &&
+        z >= TAHOE_BOUNDS.minZ &&
+        z <= TAHOE_BOUNDS.maxZ
+      )
+        info.push(`${hud.y + TAHOE_DATUM} m modeled elevation`);
+    }
+  }
   $('#hud-fps').hidden = !settings.fps;
   $('#hud-fps').textContent = `${hud.fps ?? '—'} FPS`;
   $('#view-label').textContent = hud.thirdPerson ? 'First person' : 'Third person';
@@ -357,7 +428,7 @@ function showMaterials(fromPause = false) {
 function showPause() {
   openModal(
     'pause',
-    `<h2>World paused</h2><p class="modal-intro" id="paused-title"></p><div class="pause-buttons"><button class="btn primary" id="resume">${icon('play', 16)} Resume world</button><button class="btn" id="pause-materials">Material palette</button><button class="btn" id="pause-guide">Field guide</button><button class="btn" id="pause-settings">Settings</button><button class="btn" id="leave">Return to launcher</button></div>`,
+    `<h2>World paused</h2><p class="modal-intro" id="paused-title"></p><div class="pause-buttons"><button class="btn primary" id="resume">${icon('play', 16)} Resume world</button>${activeWorld.format === 2 ? '<button class="btn" id="pause-travel">World atlas</button>' : ''}<button class="btn" id="pause-materials">Material palette</button><button class="btn" id="pause-guide">Field guide</button><button class="btn" id="pause-settings">Settings</button><button class="btn" id="leave">Return to launcher</button></div>`,
     'World paused',
   );
   $('#paused-title').textContent = activeWorld.name;
@@ -366,13 +437,38 @@ function showPause() {
   $('#pause-settings').onclick = showSettings;
   $('#pause-materials').onclick = () => showMaterials(true);
   $('#pause-guide').onclick = () => showGuide();
+  if ($('#pause-travel')) $('#pause-travel').onclick = () => showAtlas(true);
+}
+function showAtlas(fromPause = false) {
+  atlasFromPause = fromPause;
+  openModal('travel', '', 'World atlas');
+  mountTravelPanel(content, game, activeWorld.preset, resumeGame);
 }
 function resumeGame() {
   dialog.close();
   modalKind = '';
   game?.resume();
 }
-function leaveGame() {
+async function leaveGame() {
+  if (leaving) return;
+  leaving = true;
+  dialog.inert = true;
+  try {
+    if (await game.save(true)) closeWorld();
+    else {
+      showPause();
+      const exit = document.createElement('button');
+      exit.className = 'btn';
+      exit.textContent = 'Leave without saving';
+      exit.onclick = closeWorld;
+      $('.pause-buttons').append(exit);
+    }
+  } finally {
+    leaving = false;
+    dialog.inert = false;
+  }
+}
+function closeWorld() {
   game?.dispose();
   game = null;
   activeWorld = null;
@@ -391,7 +487,12 @@ async function launch() {
   $('#launcher').inert = true;
   const world = selected;
   try {
-    const session = await store.loadSession(world.id);
+    const [session, survey] = await Promise.all([
+      world.format === 2
+        ? store.loadPlayer(world.id).then((player) => ({ player }))
+        : store.loadSession(world.id),
+      world.preset === 'tahoe' ? loadTahoeSurvey() : null,
+    ]);
     activeWorld = world;
     $('#hud-world').textContent = world.name;
     $('#hud-position').textContent = '';
@@ -404,23 +505,29 @@ async function launch() {
     const previousCanvas = $('#game-canvas');
     const canvas = previousCanvas.cloneNode(false);
     previousCanvas.replaceWith(canvas);
-    game = new Game(canvas, {
+    game = await Game.open(canvas, {
       seed: world.seed,
       preset: world.preset,
+      format: world.format,
+      seaLevel: world.seaLevel,
+      survey,
       ...session,
       sensitivity: settings.sensitivity,
       quality: settings.quality,
       onHud: updateHud,
       onSlot: selectSlot,
-      onPause: (reason) => (reason === 'materials' ? showMaterials() : showPause()),
-      onEdits: (changes) => {
-        store.saveEdits(world.id, changes).catch(saveFailed);
+      onPause: (reason) => {
+        if (reason === 'atlas') showAtlas();
+        else if (reason === 'materials') showMaterials();
+        else showPause();
       },
-      onPlayerSave: (player) => {
-        store.savePlayer(world.id, player).catch(saveFailed);
-      },
+      loadEdits: world.format === 2 ? (x, z) => store.loadNearbyEdits(world.id, x, z) : undefined,
+      onSaveError: saveFailed,
+      onEdits: (changes) => store.saveEdits(world.id, changes),
+      onPlayerSave: (player) => store.savePlayer(world.id, player),
     });
     renderHotbar();
+    $('#hud-atlas').hidden = world.format !== 2;
     if (settings.quality === 'high' && game.renderer.quality !== 'high') {
       notify('Ray-traced shadows are unavailable on this device. Using Balanced graphics.');
     }
@@ -471,6 +578,7 @@ $('#expand').onclick = showPreview;
 $('#world-nav').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 $('#pause').onclick = () => game?.pause();
 $('#hud-palette').onclick = () => game?.pause('materials');
+$('#hud-atlas').onclick = () => game?.pause('atlas');
 $('#hud-view').onclick = () => game?.toggleView();
 $('#close-dialog').onclick = dismiss;
 dialog.addEventListener('cancel', (e) => {

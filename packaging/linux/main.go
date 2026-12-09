@@ -34,6 +34,8 @@ var contentTypes = map[string]string{
 	".css":   "text/css; charset=utf-8",
 	".js":    "text/javascript; charset=utf-8",
 	".svg":   "image/svg+xml",
+	".webp":  "image/webp",
+	".vtz":   "application/octet-stream",
 	".woff2": "font/woff2",
 	".txt":   "text/plain; charset=utf-8",
 }

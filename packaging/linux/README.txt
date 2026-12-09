@@ -9,7 +9,13 @@ http://127.0.0.1:4173. Keep the launcher running while you play. Press Ctrl+C
 in its terminal to stop it. The game needs a WebGL-capable desktop browser,
 keyboard, and mouse. All game files are included and work offline.
 
-Choose a starter world or select Create world. Use W, A, S, D to move, the
+Choose Lake Tahoe Basin to explore a surveyed landscape. Press M to open the
+world atlas, visit landmarks or travel by exact X and Z coordinates.
+Create world generates a new 10^20 x 2048 x 10^20 metre world. The procedural
+presets let you choose the height of the shoreline above the world floor.
+Classic worlds keep their original geography.
+
+Use W, A, S, D to move, the
 mouse to look, Space to jump, and F to fly. Left-click to break a block and
 right-click to place one. Use 1–9 or the mouse wheel to select a hotbar slot.
 Press E to equip a material, furniture, or a tool. Spawn animals by right-clicking
@@ -34,4 +40,4 @@ Other launcher options
 
 Project and source
 https://github.com/sukritganesh/Voxelia
-Font and Go runtime licenses are included in licenses/.
+Survey credits and the font and Go runtime licenses are included in licenses/.
