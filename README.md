@@ -6,17 +6,17 @@ A single-player voxel sandbox for the desktop browser. Explore river valleys, cl
 
 ## Play on Linux
 
-Download the archive for your computer from the [Voxelia v0.1.0 release](https://github.com/sukritganesh/Voxelia/releases/tag/v0.1.0). Choose **amd64** for x86-64 Intel or AMD PCs, or **arm64** for 64-bit ARM. The executable includes all game files and opens your desktop browser. Keep the launcher running while you play. Press **Ctrl+C** in its terminal to stop it.
-
-The **0.2 gameplay preview** adds a material palette, roaming animals, a third-person camera and adjustable lighting. To play that version, run this checkout from source or build its Linux archive using the commands below.
+Download the Linux archive for your computer. Choose **amd64** for x86-64 Intel or AMD PCs, or **arm64** for 64-bit ARM. The executable includes all game files and opens your desktop browser. [Voxelia v0.2.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.2.0)
 
 For an x86-64 PC, run these commands in your download directory.
 
 ```sh
-tar -xzf voxelia-0.1.0-linux-amd64.tar.gz
-cd voxelia-0.1.0-linux-amd64
+tar -xzf voxelia-0.2.0-linux-amd64.tar.gz
+cd voxelia-0.2.0-linux-amd64
 ./voxelia
 ```
+
+Keep the launcher running while you play. Press **Ctrl+C** in its terminal to stop it. When upgrading, stop the old launcher first and use the same browser profile and local address to continue your saved worlds.
 
 ## Run from source
 
@@ -70,7 +70,7 @@ The brief asked an AI engineering team to take a high-level game idea from an em
 
 A fully populated world has 4,294,967,296 block positions. The generator rebuilds nearby 16 × 16 columns of terrain on demand from the seed. The renderer meshes exposed faces and uses lower-detail landforms for the distant horizon. Trees grow from reproducible anchors so their canopies agree across chunk boundaries. Ferns, wildflowers, and dry brush occupy individual cells and let the player walk through them.
 
-The launcher’s illustrations are seeded biome studies. In play, the WebGL renderer draws the world itself, including player edits. IndexedDB stores those edits alongside the world catalog and player positions. This first release focuses on single-player creative building.
+The launcher’s illustrations are seeded biome studies. In play, the WebGL renderer draws the world itself, including player edits. IndexedDB stores those edits alongside the world catalog and player positions.
 
 ## Development
 
