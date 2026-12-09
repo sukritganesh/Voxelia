@@ -6,19 +6,17 @@ A single-player voxel sandbox for the desktop browser. Explore river valleys, cl
 
 ## Play on Linux
 
-Download the Linux archive for your computer. Choose **amd64** for x86-64 Intel or AMD PCs, or **arm64** for 64-bit ARM. The executable includes all game files and opens your desktop browser. [Voxelia v0.2.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.2.0)
+Download the Linux archive for your computer. Choose **amd64** for x86-64 Intel or AMD PCs, or **arm64** for 64-bit ARM. The executable includes all game files and opens your desktop browser. [Voxelia v0.3.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.3.0)
 
 For an x86-64 PC, run these commands in your download directory.
 
 ```sh
-tar -xzf voxelia-0.2.0-linux-amd64.tar.gz
-cd voxelia-0.2.0-linux-amd64
+tar -xzf voxelia-0.3.0-linux-amd64.tar.gz
+cd voxelia-0.3.0-linux-amd64
 ./voxelia
 ```
 
 Keep the launcher running while you play. Press **Ctrl+C** in its terminal to stop it. When upgrading, stop the old launcher first and use the same browser profile and local address to continue your saved worlds.
-
-The **0.3 gameplay preview** in this checkout adds flowing liquids, a world clock, furniture, TNT, and wildlife tools. Run it from source or build the Linux archive.
 
 ## Run from source
 
