@@ -2,9 +2,10 @@ import { icon } from './icons.js';
 import { renderDiorama } from './diorama.js';
 import { drawThumbnail } from './thumbnail.js';
 import { openWorldStorage } from './storage.js';
-import { Game, HOTBAR } from './game.js';
+import { Game } from './game.js';
 import { MATERIALS } from './terrain.js';
 import { materialIcon } from './material-icon.js';
+import { mountMaterialPicker } from './material-picker.js';
 
 const $ = (selector) => document.querySelector(selector);
 const presets = {
@@ -51,7 +52,7 @@ function writePreference(key, value) {
   }
 }
 const settings = Object.assign(
-  { coordinates: true, fps: false, sensitivity: 1 },
+  { coordinates: true, fps: true, sensitivity: 1, quality: 'balanced' },
   readPreference('settings', {}),
 );
 let worlds = [...starters],
@@ -59,6 +60,7 @@ let worlds = [...starters],
   store,
   game,
   activeWorld;
+let paletteFromPause = false;
 let modalKind = '',
   noticeTimer,
   resizeFrame,
@@ -120,7 +122,13 @@ function openModal(kind, html, label) {
   dialog.setAttribute('aria-label', label);
   if (!dialog.open) dialog.showModal();
 }
+// Return to the screen that opened the palette, including when opened during play.
 function dismiss() {
+  if (game && modalKind === 'materials') {
+    if (paletteFromPause) showPause();
+    else resumeGame();
+    return;
+  }
   if (modalKind === 'pause') {
     resumeGame();
     return;
@@ -218,7 +226,9 @@ const controls = [
   ['Fly up / down', ['Space', '/', 'Shift']],
   ['Break block', ['LMB']],
   ['Place material', ['RMB']],
-  ['Choose material', ['1', '–', '9', '/', 'Wheel']],
+  ['Select hotbar slot', ['1', '–', '9', '/', 'Wheel']],
+  ['Material palette', ['E']],
+  ['Switch camera', ['V']],
   ['Pause / release mouse', ['Esc']],
 ];
 function showGuide(tab = 'controls') {
@@ -233,7 +243,7 @@ function showGuide(tab = 'controls') {
     .join('');
   openModal(
     'guide',
-    `<h2>Field guide</h2><div class="guide-tabs" role="group" aria-label="Guide section"><button id="tab-controls" aria-pressed="${tab === 'controls'}">Controls</button><button id="tab-materials" aria-pressed="${tab === 'materials'}">Materials</button></div>${tab === 'controls' ? rows : `<p class="modal-intro">Nine building materials are available in the hotbar. The world also contains water, soil, clay, and wild plants.</p><div class="materials">${catalog}</div>`}`,
+    `<h2>Field guide</h2><div class="guide-tabs" role="group" aria-label="Guide section"><button id="tab-controls" aria-pressed="${tab === 'controls'}">Controls</button><button id="tab-materials" aria-pressed="${tab === 'materials'}">Materials</button></div>${tab === 'controls' ? rows : `<p class="modal-intro">Press E to equip materials in any of your nine hotbar slots. Choose a category or search by name.</p><div class="materials">${catalog}</div>`}`,
     'Field guide',
   );
   $('#tab-controls').onclick = () => showGuide('controls');
@@ -242,12 +252,31 @@ function showGuide(tab = 'controls') {
 function showSettings() {
   openModal(
     'settings',
-    `<h2>Settings</h2><label class="setting-row">Show coordinates<input type="checkbox" id="pref-coords"></label><label class="setting-row">Show frame rate<input type="checkbox" id="pref-fps"></label><div class="field"><label for="sensitivity">Mouse sensitivity <span class="settings-value" id="sens-value"></span></label><input id="sensitivity" type="range" min="0.5" max="2" step="0.1"></div><div class="form-actions"><button class="btn primary" id="done-settings">Done</button></div>`,
+    `<h2>Settings</h2><div class="field"><label for="graphics-quality">Graphics quality</label><select id="graphics-quality" aria-describedby="graphics-help"><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High · Ray-traced sunlight</option></select><p class="graphics-help" id="graphics-help"></p></div><label class="setting-row">Show coordinates<input type="checkbox" id="pref-coords"></label><label class="setting-row">Show frame rate<input type="checkbox" id="pref-fps"></label><div class="field"><label for="sensitivity">Mouse sensitivity <span class="settings-value" id="sens-value"></span></label><input id="sensitivity" type="range" min="0.5" max="2" step="0.1"></div><div class="form-actions"><button class="btn primary" id="done-settings">Done</button></div>`,
     'Settings',
   );
   const coords = $('#pref-coords'),
     fps = $('#pref-fps'),
     sensitivity = $('#sensitivity');
+  const quality = $('#graphics-quality');
+  const descriptions = {
+    performance: 'Lower resolution and a shorter view distance for slower graphics hardware.',
+    balanced: 'Fuller terrain detail with fast, rasterized lighting.',
+    high: 'Longer views and GPU-traced sunlight shadows on nearby blocks.',
+  };
+  quality.value = game?.renderer.quality || settings.quality;
+  $('#graphics-help').textContent = descriptions[quality.value];
+  quality.onchange = () => {
+    const requested = quality.value;
+    const actual = game ? game.setQuality(requested) : requested;
+    settings.quality = actual;
+    quality.value = actual;
+    $('#graphics-help').textContent =
+      actual === requested
+        ? descriptions[actual]
+        : 'This device is using Balanced because ray-traced shadows are unavailable.';
+    writePreference('settings', settings);
+  };
   coords.checked = settings.coordinates;
   fps.checked = settings.fps;
   sensitivity.value = settings.sensitivity;
@@ -276,41 +305,61 @@ function showPreview() {
 }
 function renderHotbar() {
   const bar = $('#hotbar');
-  bar.innerHTML = HOTBAR.map(
-    (m, i) =>
-      `<button class="hot-slot" aria-label="Slot ${i + 1}, ${m.name}"><small>${i + 1}</small>${materialIcon(m)}</button>`,
-  ).join('');
+  bar.innerHTML = game.hotbar
+    .map(
+      (m, i) =>
+        `<button class="hot-slot" aria-label="Slot ${i + 1}, ${m.name}"><small>${i + 1}</small>${materialIcon(m)}</button>`,
+    )
+    .join('');
   [...bar.children].forEach((el, i) => {
     el.onclick = () => game?.selectSlot(i);
   });
-  selectSlot(0);
+  selectSlot(game.slot);
 }
 function selectSlot(slot) {
   for (const [i, el] of [...$('#hotbar').children].entries()) {
     el.classList.toggle('active', i === slot);
     el.setAttribute('aria-pressed', String(i === slot));
   }
-  $('#hud-material').textContent = HOTBAR[slot].name;
+  $('#hud-material').textContent = game.hotbar[slot].name;
 }
 function updateHud(hud) {
   const info = [hud.heading];
   if (settings.coordinates) info.push(`X ${hud.x}  Y ${hud.y}  Z ${hud.z}`);
-  if (settings.fps) info.push(`${hud.fps} FPS`);
+  $('#hud-fps').hidden = !settings.fps;
+  $('#hud-fps').textContent = `${hud.fps ?? '—'} FPS`;
+  $('#view-label').textContent = hud.thirdPerson ? 'First person' : 'Third person';
   $('#hud-position').textContent = info.join(' · ');
   $('#hud-mode').textContent = [hud.flying ? 'FLIGHT' : '', hud.target]
     .filter(Boolean)
     .join('  /  ');
 }
+function showMaterials(fromPause = false) {
+  paletteFromPause = fromPause;
+  openModal('materials', '', 'Material palette');
+  mountMaterialPicker(content, {
+    slots: game.hotbar.map((m) => m.id),
+    slot: game.slot,
+    onSlot: (slot) => game.selectSlot(slot),
+    onEquip: (id, slot) => {
+      game.equip(id, slot);
+      renderHotbar();
+      dismiss();
+    },
+    onClose: dismiss,
+  });
+}
 function showPause() {
   openModal(
     'pause',
-    `<h2>World paused</h2><p class="modal-intro" id="paused-title"></p><div class="pause-buttons"><button class="btn primary" id="resume">${icon('play', 16)} Resume world</button><button class="btn" id="pause-guide">Field guide</button><button class="btn" id="pause-settings">Settings</button><button class="btn" id="leave">Return to launcher</button></div>`,
+    `<h2>World paused</h2><p class="modal-intro" id="paused-title"></p><div class="pause-buttons"><button class="btn primary" id="resume">${icon('play', 16)} Resume world</button><button class="btn" id="pause-materials">Material palette</button><button class="btn" id="pause-guide">Field guide</button><button class="btn" id="pause-settings">Settings</button><button class="btn" id="leave">Return to launcher</button></div>`,
     'World paused',
   );
   $('#paused-title').textContent = activeWorld.name;
   $('#resume').onclick = resumeGame;
   $('#leave').onclick = leaveGame;
   $('#pause-settings').onclick = showSettings;
+  $('#pause-materials').onclick = () => showMaterials(true);
   $('#pause-guide').onclick = () => showGuide();
 }
 function resumeGame() {
@@ -344,7 +393,8 @@ async function launch() {
     $('#hud-mode').textContent = '';
     $('#launcher').hidden = true;
     $('#play-screen').hidden = false;
-    renderHotbar();
+    $('#hud-fps').hidden = !settings.fps;
+    $('#hud-fps').textContent = '— FPS';
     // A previous session's canvas can lose its GPU context while the launcher is open.
     const previousCanvas = $('#game-canvas');
     const canvas = previousCanvas.cloneNode(false);
@@ -354,9 +404,10 @@ async function launch() {
       preset: world.preset,
       ...session,
       sensitivity: settings.sensitivity,
+      quality: settings.quality,
       onHud: updateHud,
       onSlot: selectSlot,
-      onPause: showPause,
+      onPause: (reason) => (reason === 'materials' ? showMaterials() : showPause()),
       onEdit: (key, block) => {
         store.saveEdit(world.id, key, block).catch(saveFailed);
       },
@@ -364,6 +415,10 @@ async function launch() {
         store.savePlayer(world.id, player).catch(saveFailed);
       },
     });
+    renderHotbar();
+    if (settings.quality === 'high' && game.renderer.quality !== 'high') {
+      notify('Ray-traced shadows are unavailable on this device. Using Balanced graphics.');
+    }
     game.start();
     title(world.name);
   } catch (error) {
@@ -410,6 +465,8 @@ $('#settings').onclick = showSettings;
 $('#expand').onclick = showPreview;
 $('#world-nav').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 $('#pause').onclick = () => game?.pause();
+$('#hud-palette').onclick = () => game?.pause('materials');
+$('#hud-view').onclick = () => game?.toggleView();
 $('#close-dialog').onclick = dismiss;
 dialog.addEventListener('cancel', (e) => {
   e.preventDefault();

@@ -18,6 +18,7 @@
       crossorigin
     />
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./src/material-picker.css" />
   </head>
   <body>
     <div id="launcher">
@@ -146,8 +147,7 @@
                   ><span class="keys"><kbd>LMB</kbd><b>/</b><kbd>RMB</kbd></span>
                 </div>
                 <div>
-                  <span>Choose material</span
-                  ><span class="keys"><kbd>1</kbd><b>–</b><kbd>9</kbd></span>
+                  <span>Material palette</span><span class="keys"><kbd>E</kbd></span>
                 </div>
               </div>
               <button class="guide-link" id="all-controls">
@@ -161,28 +161,37 @@
             ><i data-icon="disk"></i> <span id="storage-status">Worlds stored locally</span></span
           >
           <div class="footer-code">
-            <span class="stripes"></span> VOXELIA <span>/</span> BUILD 0.1.0
+            <span class="stripes"></span> VOXELIA <span>/</span> BUILD 0.2.0-PREVIEW.1
           </div>
         </footer>
       </main>
     </div>
     <section id="play-screen" aria-label="Game" hidden>
-      <canvas id="game-canvas" aria-label="First-person voxel world" tabindex="0"></canvas>
+      <canvas id="game-canvas" aria-label="Voxel world" tabindex="0"></canvas>
       <div class="game-hud">
         <div class="hud-top">
           <div class="hud-card">
             <span class="eyebrow amber"><span class="dot-square"></span> VOXELIA</span
             ><strong id="hud-world"></strong><small id="hud-position"></small>
           </div>
-          <button id="pause" aria-label="Pause game" class="hud-button">
-            <i data-icon="pause"></i>
-          </button>
+          <div class="hud-tools">
+            <span id="hud-fps" title="Frames per second">— FPS</span>
+            <button id="pause" aria-label="Pause game" class="hud-button">
+              <i data-icon="pause"></i>
+            </button>
+          </div>
         </div>
         <div class="crosshair"></div>
         <div class="hud-bottom">
           <div class="hud-mode" id="hud-mode"></div>
           <div class="hotbar" id="hotbar"></div>
-          <span id="hud-material"></span>
+          <div class="hotbar-tools">
+            <button id="hud-palette" title="Open material palette"><kbd>E</kbd> Materials</button>
+            <span id="hud-material"></span>
+            <button id="hud-view" title="Toggle first- and third-person view">
+              <kbd>V</kbd> <span id="view-label">Third person</span>
+            </button>
+          </div>
         </div>
       </div>
     </section>
