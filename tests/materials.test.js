@@ -35,7 +35,16 @@ test('stored block IDs retain their meaning as the catalog grows', () => {
     assert.equal(store.at(1, material.id, 1), material.id);
     assert.match(materialIcon(material), /^<svg\b/);
   }
-  for (const invalid of [BLOCK.AIR, BLOCK.WATER, -1, 256, '3', null, undefined]) {
+  for (const invalid of [
+    BLOCK.AIR,
+    BLOCK.WATER_FALL,
+    BLOCK.TABLE_END,
+    -1,
+    256,
+    '3',
+    null,
+    undefined,
+  ]) {
     assert.equal(isEquippable(invalid), false);
   }
 });

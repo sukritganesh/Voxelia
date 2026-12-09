@@ -1,3 +1,6 @@
+import { FLUID_BLOCKS, FLUID_MATERIALS } from './fluid-catalog.js';
+import { WORKSHOP_BLOCKS, WORKSHOP_MATERIALS } from './workshop-catalog.js';
+
 // All positions are in metres. A chunk is a full-height, 16 m square column.
 export const WORLD_SIZE = 4096;
 export const WORLD_HEIGHT = 256;
@@ -37,6 +40,8 @@ export const BLOCK = Object.freeze({
   STEEL: 28,
   CERAMIC_TILE: 29,
   MOSS: 30,
+  ...FLUID_BLOCKS,
+  ...WORKSHOP_BLOCKS,
 });
 
 function material(id, name, color, solid = true, object = false, transparent = false) {
@@ -75,11 +80,13 @@ export const MATERIALS = Object.freeze([
   material(BLOCK.STEEL, 'Steel panel', '#8a9ca2'),
   material(BLOCK.CERAMIC_TILE, 'Seafoam tile', '#71aaa3'),
   material(BLOCK.MOSS, 'Mossy stone', '#819061'),
+  ...FLUID_MATERIALS,
+  ...WORKSHOP_MATERIALS,
 ]);
 
-// Air records removals; water is a fluid. Other registered cells can be placed.
+// Derived flow levels and companion cells belong to the world, never the palette.
 export function isEquippable(id) {
-  return Number.isInteger(id) && id > BLOCK.AIR && id !== BLOCK.WATER && !!MATERIALS[id];
+  return Number.isInteger(id) && id > BLOCK.AIR && !!MATERIALS[id] && !MATERIALS[id].hidden;
 }
 
 const CENTER = WORLD_SIZE / 2;

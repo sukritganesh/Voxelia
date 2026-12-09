@@ -53,9 +53,12 @@ function temporaryStorage() {
     async savePlayer(id, player) {
       players.set(id, structuredClone(player));
     },
-    async saveEdit(id, key, block) {
+    async saveEdits(id, changes) {
       if (!edits.has(id)) edits.set(id, new Map());
-      edits.get(id).set(key, block);
+      for (const [key, block] of changes) edits.get(id).set(key, block);
+    },
+    async saveEdit(id, key, block) {
+      return this.saveEdits(id, [[key, block]]);
     },
   };
 }
@@ -94,10 +97,15 @@ export async function openWorldStorage() {
         tx.objectStore('players').put({ worldId: id, snapshot: player }),
       ]);
     },
+    // Multi-cell furniture and simulation ticks commit as a unit.
+    async saveEdits(id, changes) {
+      await transaction(db, 'edits', 'readwrite', (tx) => {
+        const edits = tx.objectStore('edits');
+        return changes.map(([key, block]) => edits.put({ worldId: id, key, block }));
+      });
+    },
     async saveEdit(id, key, block) {
-      await transaction(db, 'edits', 'readwrite', (tx) => [
-        tx.objectStore('edits').put({ worldId: id, key, block }),
-      ]);
+      return this.saveEdits(id, [[key, block]]);
     },
   };
 }

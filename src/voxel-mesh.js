@@ -1,4 +1,6 @@
+import { fixtureBoxes } from './workshop.js';
 import { BLOCK, MATERIALS, CHUNK_SIZE, WORLD_SIZE, WORLD_HEIGHT } from './terrain.js';
+import { FLUIDS, fluidInfo } from './fluid-catalog.js';
 
 const N = CHUNK_SIZE;
 const AREA = N * N;
@@ -32,7 +34,27 @@ export class BlockStore {
     const key = idForChunk(Math.floor(x / N), Math.floor(z / N));
     if (!this.edits.has(key)) this.edits.set(key, new Map());
     this.edits.get(key).set(address(x, y, z), id);
-    this.chunks.delete(key);
+    const chunk = this.chunks.get(key);
+    if (chunk) {
+      if (!chunk.owned) {
+        chunk.data = chunk.data.slice();
+        chunk.owned = true;
+      }
+      chunk.data[address(x, y, z)] = id;
+      if (id) chunk.maxY = Math.max(chunk.maxY, y);
+    }
+  }
+
+  // Iterate the edits present at activation, even if the simulation adds more
+  // entries to this chunk between calls to the iterator.
+  *editedCells(cx, cz) {
+    const edits = this.edits.get(idForChunk(cx, cz));
+    if (!edits) return;
+    let remaining = edits.size;
+    for (const index of edits.keys()) {
+      yield [cx * N + (index % N), Math.floor(index / AREA), cz * N + (Math.floor(index / N) % N)];
+      if (--remaining === 0) return;
+    }
   }
 
   chunk(cx, cz) {
@@ -49,7 +71,7 @@ export class BlockStore {
         data[index] = id;
         if (id) maxY = Math.max(maxY, Math.floor(index / AREA));
       }
-    chunk = { data, maxY, cx, cz };
+    chunk = { data, maxY, cx, cz, owned: !!changes };
     this.chunks.set(key, chunk);
     return chunk;
   }
@@ -161,10 +183,43 @@ const STEP = [1, LAYER, PAD];
 const NORMAL_OFFSETS = [1, -1, LAYER, -LAYER, PAD, -PAD];
 const AO = [1, 0.86, 0.73, 0.61];
 
-function appendQuad(output, corners, x, y, z, face, id, shades) {
+function appendQuad(output, corners, x, y, z, face, id, shades, uv = UV) {
   for (const i of TRI) {
     const p = corners[i];
-    output.push(x + p[0], y + p[1], z + p[2], UV[i][0], UV[i][1], face, id, shades[i]);
+    output.push(x + p[0], y + p[1], z + p[2], uv[i][0], uv[i][1], face, id, shades[i]);
+  }
+}
+
+// One exposed face connects each pair of liquid levels; equal-height internal
+// faces are omitted, including where a stream crosses a chunk boundary.
+function appendFluid(output, halo, cell, x, y, z, fluid, shades) {
+  const renderedId = FLUIDS[fluid.kind].source;
+  for (let face = 0; face < 6; face++) {
+    const adjacent = halo[cell + NORMAL_OFFSETS[face]];
+    if (occludes[adjacent] || (face === 3 && y === 0)) continue;
+    const neighbor = fluidInfo(adjacent);
+    const same = neighbor?.kind === fluid.kind;
+    if (same && (face === 3 || face === 2 || neighbor.height >= fluid.height)) continue;
+    const low = same ? neighbor.height : 0;
+    let depth = 1;
+    if (face === 2 && fluid.kind === 'water') {
+      while (depth < 7 && fluidInfo(halo[cell - depth * LAYER])?.kind === 'water') depth++;
+      shades.fill(depth / 7);
+    } else shades.fill(0.9);
+    const corners = FACES[face][1];
+    for (const i of TRI) {
+      const p = corners[i];
+      output.push(
+        x + p[0],
+        y + (p[1] ? fluid.height : low),
+        z + p[2],
+        UV[i][0],
+        UV[i][1],
+        face,
+        renderedId,
+        shades[i],
+      );
+    }
   }
 }
 
@@ -197,9 +252,29 @@ export function buildMesh(store, cx, cz) {
       for (let x = 0; x < N; x++, cell++) {
         const id = halo[cell];
         if (id === BLOCK.AIR) continue;
+        if (MATERIALS[id].fixture) {
+          shades.fill(1);
+          for (const { material, lo, hi } of fixtureBoxes(id)) {
+            for (let face = 0; face < 6; face++) {
+              const corners = FACES[face][1].map((p) => p.map((n, i) => (n ? hi[i] : lo[i])));
+              // Keep a consistent texel size on chair legs, flues, and narrow rails.
+              const uv = corners.map((p) => [
+                face < 2 ? p[2] : p[0],
+                face === 2 || face === 3 ? p[2] : p[1],
+              ]);
+              appendQuad(output, corners, x, y, z, face, material, shades, uv);
+            }
+          }
+          continue;
+        }
         if (plants.has(id)) {
           shades.fill(1);
           for (const quad of PLANT_QUADS) appendQuad(output, quad, x, y, z, 6, id, shades);
+          continue;
+        }
+        const fluid = fluidInfo(id);
+        if (fluid) {
+          appendFluid(output, halo, cell, x, y, z, fluid, shades);
           continue;
         }
         for (let f = 0; f < 6; f++) {
@@ -216,11 +291,6 @@ export function buildMesh(store, cx, cz) {
               sideB = +occludes[halo[other + db]];
             const corner = +occludes[halo[other + da + db]];
             shades[i] = AO[sideA && sideB ? 3 : sideA + sideB + corner] ?? 1;
-          }
-          if (id === BLOCK.WATER && f === 2) {
-            let depth = 1;
-            while (depth < 7 && halo[cell - depth * LAYER] === BLOCK.WATER) depth++;
-            shades.fill(depth / 7);
           }
           appendQuad(output, corners, x, y, z, f, id, shades);
         }
