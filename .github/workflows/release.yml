@@ -1,0 +1,80 @@
+name: Linux release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['packaging/linux/**', 'scripts/build-linux.sh', '.github/workflows/release.yml']
+  pull_request:
+    paths: ['packaging/linux/**', 'scripts/build-linux.sh', '.github/workflows/release.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify release version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+          test -s "docs/releases/$GITHUB_REF_NAME.md"
+      - run: npm run check && npm test
+      - run: bash scripts/build-linux.sh
+      - run: npm ci --prefix qa
+      - name: Test the extracted Linux build in Chrome
+        run: |
+          version=$(node -p "require('./package.json').version")
+          cd dist
+          sha256sum -c SHA256SUMS
+          name="voxelia-$version-linux-amd64"
+          tar -xzf "$name.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/$name"
+          ./voxelia --no-browser --port 4273 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --fail --silent --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:4273/ -o /dev/null
+          CHROME_BIN="$(command -v google-chrome)" VOXELIA_URL=http://127.0.0.1:4273 npm test --prefix "$GITHUB_WORKSPACE/qa"
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: linux-release
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-release
+          path: dist
+      - name: Publish the tested archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
+            --title "Voxelia $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" \
+            dist/*.tar.gz dist/SHA256SUMS

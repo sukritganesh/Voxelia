@@ -4,7 +4,19 @@ A single-player voxel sandbox for the desktop browser. Explore river valleys, cl
 
 ![Voxelia's industrial world launcher with an isometric study of Alder Reach](docs/images/world-launcher.webp)
 
-## Play locally
+## Play on Linux
+
+Download the archive for your computer from the [Voxelia v0.1.0 release](https://github.com/sukritganesh/Voxelia/releases/tag/v0.1.0). Choose **amd64** for x86-64 Intel or AMD PCs, or **arm64** for 64-bit ARM. The executable includes all game files and opens your desktop browser. Keep the launcher running while you play. Press **Ctrl+C** in its terminal to stop it.
+
+For an x86-64 PC, run these commands in your download directory.
+
+```sh
+tar -xzf voxelia-0.1.0-linux-amd64.tar.gz
+cd voxelia-0.1.0-linux-amd64
+./voxelia
+```
+
+## Run from source
 
 With Node.js 18 or newer installed, run this command from the project directory.
 
@@ -14,7 +26,7 @@ npm start
 
 Open [Voxelia on your computer](http://127.0.0.1:4173). Choose **Alder Reach**, **Ember Mesa**, or **Frostline** and click **Launch world**. To generate another world, choose **Create world**, enter a name, and pick a terrain preset. Reusing a seed and preset reproduces the same landscape.
 
-The game uses WebGL and a keyboard and mouse. The server listens on the loopback interface. All game code, fonts, and artwork ship in the repository, so the game also runs offline. There are no packages to install.
+The game uses WebGL and a keyboard and mouse. The server listens on the loopback interface. All game code, fonts, and artwork ship in the repository, so the game also runs offline. Starting the game requires no package installation.
 
 ![First-person view from the forested bank of a river in Alder Reach](docs/images/alder-reach.webp)
 
@@ -47,6 +59,8 @@ A fully populated world has 4,294,967,296 block positions. The generator rebuild
 The launcher’s illustrations are seeded biome studies. In play, the WebGL renderer draws the world itself, including player edits. IndexedDB stores those edits alongside the world catalog and player positions. This first release focuses on single-player creative building.
 
 ## Development
+
+To rebuild the Linux archives on Linux, use Go 1.27.5, Node.js 18 or newer, Bash, and GNU tar, gzip, and coreutils. Run `bash scripts/build-linux.sh` to generate both architectures and their `SHA256SUMS` file in `dist/`.
 
 ```sh
 npm run check
