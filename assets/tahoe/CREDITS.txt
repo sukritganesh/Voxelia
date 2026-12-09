@@ -1,0 +1,17 @@
+Voxelia Lake Tahoe terrain survey
+
+Regional land elevations: USGS 3D Elevation Program, The National Map.
+https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer
+
+Emerald Bay land elevations: Lake Tahoe Basin LiDAR, 2010, distributed by
+OpenTopography. Watershed Sciences collected the survey with BLM, the Tahoe
+Regional Planning Agency and USGS. The source describes TRPA lidar as public
+domain. https://doi.org/10.5069/G9PN93H2
+
+Lake floor: 1998 USGS Lake Tahoe multibeam survey, USGS Digital Data Series 55.
+https://pubs.usgs.gov/dds/dds-55/pacmaps/lt_data.htm
+
+Waterbody outlines: USGS National Hydrography Dataset via Tahoe Regional
+Planning Agency. https://maps.trpa.org/server/rest/services/DataDownloader_SoilsandHydro/MapServer/29
+
+Voxelia resampled and combined these datasets and generated the relief map.
