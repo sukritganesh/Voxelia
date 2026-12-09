@@ -19,6 +19,24 @@ const tiles = {
   ],
   ripple: ['M0 3h3v.5H0zM5 6h2v.5H5z', 'M1 1h3v.7H1zM4 4h4v.65H4z'],
   strata: ['M0 2h3v.6h5v.9H3v-.6H0zM0 6h8v.7H0z', 'M0 1h4v.45H0zM4 5h4v.45H4z'],
+  vein: ['M0 5h2V4h2V3h1V2h2V1h1v1H7v1H6v1H4v1H2v1H0z', 'M1 2h1V1h2v1H2v1H1zM4 7h1V6h2v1H5v1H4z'],
+  cobble: [
+    'M0 3h3V2h2v1h3v1H5v1H3V4H0zM1 0h1v2H1zM6 4h1v2H6zM0 7h2V6h3v1H2v1H0z',
+    'M0 1h1v1H0zM3 0h2v.7H3zM3 5h2v.65H3zM6 1h2v.6H6z',
+  ],
+  birch: ['M0 1h3v1H0zM5 3h3v.8H5zM2 5h4v1H2zM0 7h2v.6H0z', 'M1 0h2v.5H1zM3 4h3v.5H3zM5 7h2v.5H5z'],
+  plate: [
+    'M0 7.35h8V8H0zM7.3 0H8v8h-.7zM1 1h1v1H1zM5.5 5.5h1v1h-1z',
+    'M0 0h7v.55H0zM0 .5h.5v6H0zM1 1h1v.3H1z',
+  ],
+  steel: [
+    'M0 7h8v1H0zM0 3h8v.65H0zM6 0h.65v3H6zM2 3h.65v4H2z',
+    'M0 0h6v.42H0zM3 4h5v.55H3zM1 1h3v.35H1z',
+  ],
+  glazed: [
+    'M3.5 0h.7v8h-.7zM0 3.5h8v.7H0zM7.45 0H8v8h-.55zM0 7.45h8V8H0z',
+    'M.4 .5h2v.5h-2zM4.5 .5h2v.5h-2zM.4 4.5h2v.5h-2zM4.5 4.5h2v.5h-2z',
+  ],
 };
 
 const texture = {
@@ -35,6 +53,20 @@ const texture = {
   [BLOCK.BRICK]: 'brick',
   [BLOCK.OCHRE]: 'strata',
   [BLOCK.TERRACOTTA]: 'strata',
+  [BLOCK.BASALT]: 'stone',
+  [BLOCK.GRANITE]: 'gravel',
+  [BLOCK.LIMESTONE]: 'stone',
+  [BLOCK.SLATE]: 'strata',
+  [BLOCK.MARBLE]: 'vein',
+  [BLOCK.SANDSTONE]: 'strata',
+  [BLOCK.COBBLE]: 'cobble',
+  [BLOCK.STONE_BRICK]: 'brick',
+  [BLOCK.BIRCH_WOOD]: 'birch',
+  [BLOCK.WALNUT_PLANKS]: 'boards',
+  [BLOCK.COPPER]: 'plate',
+  [BLOCK.STEEL]: 'steel',
+  [BLOCK.CERAMIC_TILE]: 'glazed',
+  [BLOCK.MOSS]: 'leaf',
 };
 
 function shade(hex, factor) {
@@ -108,11 +140,12 @@ export function materialIcon(material) {
     const pattern = texture[id] || 'stone';
     const cap = id === BLOCK.GRASS ? color : null;
     const side = cap ? '#916f4b' : color;
-    const end = id === BLOCK.WOOD;
+    const end = id === BLOCK.WOOD || id === BLOCK.BIRCH_WOOD;
+    const endColor = id === BLOCK.BIRCH_WOOD ? '#c8a573' : '#b09369';
     art =
       face('1.75 .875 0 1.75 2 9', side, cap ? 'earth' : pattern, 0.9, cap) +
       face('1.75 -.875 0 1.75 16 16', side, cap ? 'earth' : pattern, 0.72, cap) +
-      face('1.75 .875 -1.75 .875 16 2', end ? '#b09369' : color, end ? 'grain' : pattern, 1.15);
+      face('1.75 .875 -1.75 .875 16 2', end ? endColor : color, end ? 'grain' : pattern, 1.15);
   }
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" class="block-icon" aria-hidden="true">' +

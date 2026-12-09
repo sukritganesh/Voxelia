@@ -1,0 +1,55 @@
+import { BLOCK } from './terrain.js';
+
+// A 16×16 face grid gives cut stone, wood grain, and manufactured seams a
+// consistent scale with existing blocks. Lighting is applied by the caller.
+export const materialPatterns = `
+  if (id == ${BLOCK.GRANITE}) {
+    if (fleck > .78) color = mix(color, vec3(.86,.78,.72), .65);
+    if (grain < .14) color *= .62;
+  } else if (id == ${BLOCK.BASALT} || id == ${BLOCK.LIMESTONE}) {
+    pattern += (fleck - .5) * .13;
+    if (id == ${BLOCK.LIMESTONE} && pix.y == floor(3. + 2.*sin(pix.x*.3))) color *= .93;
+  } else if (id == ${BLOCK.SANDSTONE} || id == ${BLOCK.SLATE}) {
+    float drift = floor(sin(pix.x*.24 + block.x)*1.3);
+    float band = mod(pix.y + drift, id == ${BLOCK.SLATE} ? 5. : 7.);
+    if (band < 1.) color *= .82;
+    if (band < 2. && band >= 1.) color *= 1.08;
+  } else if (id == ${BLOCK.MARBLE}) {
+    float vein = mod(pix.x*.6 + pix.y + 2.*sin(pix.x*.48) + 16., 12.);
+    color = mix(color, vec3(.53,.57,.57), (1. - smoothstep(.3, 1.8, vein)) * .6);
+    pattern *= .5;
+  } else if (id == ${BLOCK.COBBLE} || id == ${BLOCK.STONE_BRICK}) {
+    float rough = id == ${BLOCK.COBBLE} ? 1. : 0.;
+    float y = pix.y + rough * floor(hash(vec2(floor(pix.x/3.), block.y))*2.);
+    float row = floor(y/4.);
+    float x = pix.x + mod(row,2.)*4.;
+    float blockShade = hash(vec2(floor(x/8.), row) + block);
+    if (mod(y,4.) < 1. || mod(x,8.) < 1.) color *= .68;
+    else color *= .90 + .20 * blockShade;
+  } else if (id == ${BLOCK.BIRCH_WOOD}) {
+    if (f == 2 || f == 3) {
+      float ring = floor(max(abs(pix.x-7.5), abs(pix.y-7.5)));
+      color = vec3(.78,.65,.44) * (.86 + .065*mod(ring,3.));
+    } else if (mod(pix.y,4.) < 1. && hash(vec2(floor(pix.x/4.),pix.y) + block) > .47) {
+      color *= .44;
+    }
+  } else if (id == ${BLOCK.WALNUT_PLANKS}) {
+    float row = floor(pix.y/4.);
+    if (mod(pix.y,4.) < 1. || mod(pix.x+row*7.,16.) < 1.) color *= .63;
+    else pattern += (hash(vec2(floor(pix.x/5.),pix.y)+block)-.5) * .12;
+  } else if (id == ${BLOCK.COPPER} || id == ${BLOCK.STEEL}) {
+    bool edge = pix.x > 14. || pix.y > 14.;
+    bool rivet = mod(pix.x,11.) == 2. && mod(pix.y,11.) == 2.;
+    color *= edge || rivet ? .67 : (pix.x < 1. || pix.y < 1. ? 1.12 : 1.);
+    if (id == ${BLOCK.STEEL} && pix.y == 7.) color *= .79;
+    pattern *= .45;
+  } else if (id == ${BLOCK.CERAMIC_TILE}) {
+    vec2 cell = mod(pix, 8.);
+    if (cell.x > 6. || cell.y > 6.) color = mix(color,vec3(.79,.8,.71),.8);
+    else if (cell.y == 1. && cell.x < 5.) color *= 1.12;
+    pattern *= .4;
+  } else if (id == ${BLOCK.MOSS}) {
+    if (fleck < .48) color = mix(color, vec3(.43,.45,.40), .85);
+    if (grain > .84) color *= 1.1;
+  }
+`;

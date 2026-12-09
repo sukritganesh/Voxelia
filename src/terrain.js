@@ -4,6 +4,7 @@ export const WORLD_HEIGHT = 256;
 export const CHUNK_SIZE = 16;
 export const SEA_LEVEL = 64;
 
+// IDs are stored in world edits and hotbars. Append new materials to preserve saves.
 export const BLOCK = Object.freeze({
   AIR: 0,
   GRASS: 1,
@@ -22,6 +23,20 @@ export const BLOCK = Object.freeze({
   TERRACOTTA: 14,
   OCHRE: 15,
   SCRUB: 16,
+  BASALT: 17,
+  GRANITE: 18,
+  LIMESTONE: 19,
+  SLATE: 20,
+  MARBLE: 21,
+  SANDSTONE: 22,
+  COBBLE: 23,
+  STONE_BRICK: 24,
+  BIRCH_WOOD: 25,
+  WALNUT_PLANKS: 26,
+  COPPER: 27,
+  STEEL: 28,
+  CERAMIC_TILE: 29,
+  MOSS: 30,
 });
 
 function material(id, name, color, solid = true, object = false, transparent = false) {
@@ -46,7 +61,26 @@ export const MATERIALS = Object.freeze([
   material(BLOCK.TERRACOTTA, 'Red clay', '#b66e49'),
   material(BLOCK.OCHRE, 'Ochre clay', '#cd965f'),
   material(BLOCK.SCRUB, 'Dry brush', '#977144', false, true, true),
+  material(BLOCK.BASALT, 'Basalt', '#555b62'),
+  material(BLOCK.GRANITE, 'Granite', '#ad8381'),
+  material(BLOCK.LIMESTONE, 'Limestone', '#c8bda1'),
+  material(BLOCK.SLATE, 'Slate', '#687d88'),
+  material(BLOCK.MARBLE, 'Marble', '#dfded5'),
+  material(BLOCK.SANDSTONE, 'Sandstone', '#d5af79'),
+  material(BLOCK.COBBLE, 'Cobblestone', '#85877e'),
+  material(BLOCK.STONE_BRICK, 'Stone brick', '#91958b'),
+  material(BLOCK.BIRCH_WOOD, 'Birch log', '#d8d2b9'),
+  material(BLOCK.WALNUT_PLANKS, 'Walnut planks', '#79543f'),
+  material(BLOCK.COPPER, 'Copper plate', '#c17e54'),
+  material(BLOCK.STEEL, 'Steel panel', '#8a9ca2'),
+  material(BLOCK.CERAMIC_TILE, 'Seafoam tile', '#71aaa3'),
+  material(BLOCK.MOSS, 'Mossy stone', '#819061'),
 ]);
+
+// Air records removals; water is a fluid. Other registered cells can be placed.
+export function isEquippable(id) {
+  return Number.isInteger(id) && id > BLOCK.AIR && id !== BLOCK.WATER && !!MATERIALS[id];
+}
 
 const CENTER = WORLD_SIZE / 2;
 const CHUNK_AREA = CHUNK_SIZE * CHUNK_SIZE;
