@@ -1,4 +1,4 @@
-import { MODELS } from './actor-models.js';
+import { AVATAR, COATS } from './actor-models.js';
 
 // Each box has eight corners indexed by x | y<<1 | z<<2. Emit only the
 // outward faces visible to this camera, batching all characters in one draw.
@@ -11,15 +11,139 @@ const FACES = [
   [0, 2, 3, 1],
 ];
 const TRI = [0, 1, 2, 0, 2, 3];
+const DEFAULT_SUN = [-0.48, 0.57, -0.66];
+
+function coatModel(animal) {
+  const coats = COATS[animal.species ?? animal.model];
+  return coats[animal.coat] ?? coats[0];
+}
+
+// This rigid transform is shared by the mesh and the picking ray. Ears,
+// tails and moving paws can be clicked through the same pose the player sees.
+function jointFrame(part, pose, frame) {
+  const bodyCos = Math.cos(pose.yaw),
+    bodySin = Math.sin(pose.yaw);
+  const lean = pose.lean ?? 0;
+  let yaw = pose.yaw,
+    pitch = lean,
+    roll = 0;
+  switch (part.name) {
+    case 'head':
+      yaw += pose.look;
+      pitch += pose.nod;
+      break;
+    case 'tail':
+      yaw += pose.wag;
+      break;
+    case 'strideL':
+      pitch += pose.stride;
+      break;
+    case 'strideR':
+      pitch -= pose.stride;
+      break;
+    case 'leftArm':
+      pitch += pose.leftArm;
+      roll -= pose.spread;
+      break;
+    case 'rightArm':
+      pitch += pose.rightArm;
+      roll += pose.spread;
+      break;
+    case 'leftLeg':
+      pitch += pose.leftLeg;
+      break;
+    case 'rightLeg':
+      pitch += pose.rightLeg;
+      break;
+  }
+  const [x, y, z] = part.pivot;
+  const tiltCos = Math.cos(lean),
+    tiltSin = Math.sin(lean);
+  const hip = 21 / 32;
+  const pz = z * tiltCos + (y - hip) * tiltSin;
+  frame[0] = pose.x + x * bodyCos - pz * bodySin;
+  frame[1] = pose.y + hip + (y - hip) * tiltCos - z * tiltSin;
+  frame[2] = pose.z + x * bodySin + pz * bodyCos;
+  // Columns are the local X, Y and Z axes expressed in world coordinates.
+  const cosYaw = Math.cos(yaw),
+    sinYaw = Math.sin(yaw),
+    sinPitch = Math.sin(pitch),
+    cosPitch = Math.cos(pitch);
+  const sinRoll = Math.sin(roll),
+    cosRoll = Math.cos(roll);
+  frame[3] = cosYaw * cosRoll - sinYaw * sinPitch * sinRoll;
+  frame[4] = cosPitch * sinRoll;
+  frame[5] = sinYaw * cosRoll + cosYaw * sinPitch * sinRoll;
+  frame[6] = -cosYaw * sinRoll - sinYaw * sinPitch * cosRoll;
+  frame[7] = cosPitch * cosRoll;
+  frame[8] = -sinYaw * sinRoll + cosYaw * sinPitch * cosRoll;
+  frame[9] = -sinYaw * cosPitch;
+  frame[10] = -sinPitch;
+  frame[11] = cosYaw * cosPitch;
+}
+
+function boxHit(origin, direction, lo, hi, limit) {
+  let entry = 0,
+    exit = limit;
+  for (let axis = 0; axis < 3; axis++) {
+    const speed = direction[axis];
+    if (Math.abs(speed) < 1e-8) {
+      if (origin[axis] < lo[axis] || origin[axis] > hi[axis]) return Infinity;
+      continue;
+    }
+    const a = (lo[axis] - origin[axis]) / speed,
+      b = (hi[axis] - origin[axis]) / speed;
+    entry = Math.max(entry, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+    if (exit < entry) return Infinity;
+  }
+  return entry;
+}
+
+const animalLo = [-0.55, -0.1, -0.55],
+  animalHi = [0.55, 1, 0.55];
+
+export function animalHitDistance(animal, eye, ray, limit) {
+  const relative = [eye[0] - animal.x, eye[1] - animal.y, eye[2] - animal.z];
+  if (boxHit(relative, ray, animalLo, animalHi, limit) === Infinity) return Infinity;
+  const frame = new Float64Array(12),
+    origin = [0, 0, 0],
+    localRay = [0, 0, 0];
+  let distance = Infinity;
+  for (const part of coatModel(animal)) {
+    jointFrame(part, animal, frame);
+    const dx = eye[0] - frame[0],
+      dy = eye[1] - frame[1],
+      dz = eye[2] - frame[2];
+    for (let i = 0; i < 3; i++) {
+      const j = 3 + i * 3;
+      origin[i] = dx * frame[j] + dy * frame[j + 1] + dz * frame[j + 2];
+      localRay[i] = ray[0] * frame[j] + ray[1] * frame[j + 1] + ray[2] * frame[j + 2];
+    }
+    for (const box of part.boxes) {
+      distance = Math.min(
+        distance,
+        boxHit(origin, localRay, box.lo, box.hi, Math.min(limit, distance)),
+      );
+    }
+  }
+  return distance;
+}
 
 export class ActorMesh {
   constructor() {
     this.buffer = new Float32Array(65536);
     this.corners = new Float64Array(24);
+    this.frame = new Float64Array(12);
     this.used = 0;
     this.phase = 0;
     this.playerStride = 0;
     this.lastPlayer = null;
+    this.jump = 0;
+    this.glide = 0;
+    this.hover = 0;
+    this.landing = 0;
+    this.wasInAir = false;
   }
 
   face(corners, face, rgb, light) {
@@ -45,41 +169,21 @@ export class ActorMesh {
     this.used = index;
   }
 
-  actor(model, pose, eye) {
-    const cosBody = Math.cos(pose.yaw),
-      sinBody = Math.sin(pose.yaw);
+  actor(model, pose, eye, sunlight = DEFAULT_SUN) {
+    const [sx, sy, sz] = sunlight;
     for (const part of model) {
-      let yaw = pose.yaw,
-        pitch = 0;
-      if (part.name === 'head') {
-        yaw += pose.look;
-        pitch = pose.nod;
-      }
-      if (part.name === 'tail') yaw += pose.wag;
-      if (part.name === 'strideL') pitch = pose.stride;
-      if (part.name === 'strideR') pitch = -pose.stride;
-      const [px, py, pz] = part.pivot;
-      const ox = pose.x + px * cosBody - pz * sinBody;
-      const oy = pose.y + py;
-      const oz = pose.z + px * sinBody + pz * cosBody;
-      const sin = Math.sin(yaw),
-        cos = Math.cos(yaw),
-        tilt = Math.sin(pitch),
-        flat = Math.cos(pitch);
-      // The joint's basis also transforms the camera into model space for face rejection.
-      const yx = -sin * tilt,
-        yz = cos * tilt,
-        zx = -sin * flat,
-        zz = cos * flat;
+      jointFrame(part, pose, this.frame);
+      const [ox, oy, oz, xx, xy, xz, yx, yy, yz, zx, zy, zz] = this.frame;
+      // Transform the camera into joint space for face rejection.
       const dx = eye[0] - ox,
         dy = eye[1] - oy,
         dz = eye[2] - oz;
-      const ex = dx * cos + dz * sin,
-        ey = dx * yx + dy * flat + dz * yz,
-        ez = dx * zx - dy * tilt + dz * zz;
-      const sunX = -0.48 * cos - 0.66 * sin;
-      const sunY = -0.48 * yx + 0.57 * flat - 0.66 * yz;
-      const sunZ = -0.48 * zx - 0.57 * tilt - 0.66 * zz;
+      const ex = dx * xx + dy * xy + dz * xz;
+      const ey = dx * yx + dy * yy + dz * yz;
+      const ez = dx * zx + dy * zy + dz * zz;
+      const sunX = sx * xx + sy * xy + sz * xz;
+      const sunY = sx * yx + sy * yy + sz * yz;
+      const sunZ = sx * zx + sy * zy + sz * zz;
       const daylight = (value) => 0.76 + 0.31 * Math.max(0, value);
       const shades = [
         daylight(sunX),
@@ -94,9 +198,9 @@ export class ActorMesh {
           const x = i & 1 ? hi[0] : lo[0],
             y = i & 2 ? hi[1] : lo[1],
             z = i & 4 ? hi[2] : lo[2];
-          this.corners[i * 3] = ox + cos * x + yx * y + zx * z;
-          this.corners[i * 3 + 1] = oy + flat * y - tilt * z;
-          this.corners[i * 3 + 2] = oz + sin * x + yz * y + zz * z;
+          this.corners[i * 3] = ox + xx * x + yx * y + zx * z;
+          this.corners[i * 3 + 1] = oy + xy * x + yy * y + zy * z;
+          this.corners[i * 3 + 2] = oz + xz * x + yz * y + zz * z;
         }
         if (ex > hi[0]) this.face(this.corners, FACES[0], rgb, shades[0]);
         if (ex < lo[0]) this.face(this.corners, FACES[1], rgb, shades[1]);
@@ -108,32 +212,56 @@ export class ActorMesh {
     }
   }
 
-  build(animals, player, dt, eye) {
+  playerPose(player, dt, motion) {
+    const dx = this.lastPlayer ? player.x - this.lastPlayer.x : 0;
+    const dz = this.lastPlayer ? player.z - this.lastPlayer.z : 0;
+    const distance = Math.hypot(dx, dz);
+    const blend = 1 - Math.exp(-12 * dt);
+    this.lastPlayer = { x: player.x, z: player.z };
+    this.phase += Math.min(distance, 0.6) * (motion.running ? 5.6 : 7.2);
+    this.hover = (this.hover + dt * 3.5) % (2 * Math.PI);
+    const stride = Math.min(1, distance / Math.max(0.001, dt * 3));
+    this.playerStride += (stride - this.playerStride) * blend;
+    const airborne = motion.grounded === false && !motion.flying;
+    if (this.wasInAir && motion.grounded && !motion.flying) this.landing = 1;
+    this.wasInAir = airborne;
+    this.jump += (Number(airborne) - this.jump) * blend;
+    this.glide += (Number(!!motion.flying) - this.glide) * blend;
+    this.landing *= Math.exp(-12 * dt);
+    const step =
+      Math.sin(this.phase) *
+      this.playerStride *
+      (motion.running ? 0.82 : 0.43) *
+      (1 - this.jump) *
+      (1 - this.glide);
+    const lift = Math.max(-1, Math.min(1, (motion.velocity ?? 0) / 8));
+    const air = this.jump,
+      fly = this.glide,
+      wave = Math.sin(this.hover);
+    return {
+      ...player,
+      y: player.y - 0.075 * this.landing + 0.025 * wave * fly,
+      lean:
+        -0.14 * this.playerStride * Number(!!motion.running) -
+        fly * (0.16 + 0.58 * this.playerStride),
+      leftLeg: step + air * (0.66 + 0.25 * lift) - fly * (0.3 + 0.1 * wave) + 0.27 * this.landing,
+      rightLeg: -step - 0.35 * air - fly * (0.16 - 0.1 * wave) + 0.27 * this.landing,
+      leftArm: -step - 0.28 * air + fly * (0.42 + 0.1 * wave),
+      rightArm: step + air * (0.7 + 0.25 * lift) + fly * (0.5 - 0.07 * wave),
+      spread: 0.48 * air + (1.02 + 0.08 * wave) * fly,
+      look: 0,
+      nod: 0.16 * air + 0.35 * fly - Math.max(-1, Math.min(1, player.pitch ?? 0)) * 0.25,
+    };
+  }
+
+  build(animals, player, dt, eye, motion = {}) {
     this.used = 0;
     for (const a of animals) {
       if (Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]) > 40) continue;
-      this.actor(MODELS[a.model], a, eye);
+      this.actor(coatModel(a), a, eye, motion.sunlight);
     }
-    if (player) {
-      const moved = this.lastPlayer
-        ? Math.hypot(player.x - this.lastPlayer.x, player.z - this.lastPlayer.z)
-        : 0;
-      this.phase += Math.min(moved, 0.6) * 7.2;
-      const amount = Math.min(1, moved / Math.max(0.001, dt * 2));
-      this.playerStride += (amount - this.playerStride) * Math.min(1, dt * 12);
-      this.actor(
-        MODELS.avatar,
-        {
-          ...player,
-          look: 0,
-          nod: 0,
-          wag: 0,
-          stride: Math.sin(this.phase) * 0.4 * this.playerStride,
-        },
-        eye,
-      );
-      this.lastPlayer = { x: player.x, z: player.z };
-    } else this.lastPlayer = null;
+    if (player) this.actor(AVATAR, this.playerPose(player, dt, motion), eye, motion.sunlight);
+    else this.lastPlayer = null;
     return this.buffer.subarray(0, this.used);
   }
 }

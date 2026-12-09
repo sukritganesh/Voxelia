@@ -2,6 +2,7 @@ import { BLOCK, MATERIALS, WORLD_SIZE, CHUNK_SIZE, SEA_LEVEL } from './terrain.j
 import { buildMesh } from './voxel-mesh.js';
 import { ShadowVolume, shadowGLSL } from './voxel-shadows.js';
 import { materialPatterns } from './material-patterns.js';
+import { lightAt } from './world-clock.js';
 export { viewBasis } from './camera.js';
 
 const PROFILES = {
@@ -79,12 +80,34 @@ function glColor(hex) {
 const palette = MATERIALS.filter(Boolean)
   .map((m) => 'if (id == ' + m.id + ') return ' + glColor(m.color) + ';')
   .join('\n');
+// The same sky, twilight and ambient colors reach the horizon, nearby blocks,
+// water and actors. Shadow-capable devices also trace along this sun direction.
+const CLOCK_LIGHT = `
+uniform vec3 sunlight;
+uniform vec2 skyLevels;
+vec3 horizonColor() {
+  vec3 clear = mix(vec3(.115,.15,.23), vec3(.74,.83,.81), skyLevels.x);
+  return mix(clear, vec3(.89,.57,.39), skyLevels.y*.84);
+}
+vec3 ambientLight() {
+  vec3 fill = mix(vec3(.26,.32,.47), vec3(.79,.84,.91), skyLevels.x);
+  return mix(fill, vec3(.65,.57,.60), skyLevels.y*.65);
+}
+vec3 ambientWater() {
+  return vec3(.15,.43,.48) * mix(vec3(.28,.38,.48), vec3(1.), skyLevels.x);
+}
+vec3 terrainTint() {
+  return mix(vec3(.30,.36,.51), vec3(1.), skyLevels.x) *
+    mix(vec3(1.),vec3(1.,.83,.73),skyLevels.y);
+}`;
+const DEFAULT_LIGHTING = lightAt(840);
 const terrainFragment = (traced) => `
 precision FRAG_PREC float;
 varying FRAG_PREC vec2 tile;
 varying FRAG_PREC vec3 world, offset;
 varying FRAG_PREC float side, kind, ao;
 uniform float time, submerged, fogEnd;
+${CLOCK_LIGHT}
 ${traced ? shadowGLSL : ''}
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx)*.1031);
@@ -152,11 +175,12 @@ void main() {
     }
   }
   ${materialPatterns}
-  float faceLight = f==2 ? 1.13 : f==0 ? .85 : f==1 ? .91 : f==3 ? .53 : f==4 ? 1.0 : f==5 ? .75 : 1.;
   float distanceToEye = length(offset);
   pattern *= 1.-.83*smoothstep(16.,66.,distanceToEye);
+  float emission = 0.;
   if (id == ${BLOCK.WATER}) {
-    vec2 waterPixel=floor(world.xz*12.)/12.;
+    vec2 waterPlane = f==2 || f==3 ? world.xz : vec2(world.x+world.z, world.y+time*.7);
+    vec2 waterPixel=floor(waterPlane*12.)/12.;
     float drift = sin(waterPixel.x*.62+waterPixel.y*.21+time*.44);
     float ripple = sin(waterPixel.y*4.1+waterPixel.x*.71+drift+time*.85);
     float glint = smoothstep(.86,.98,ripple)*smoothstep(.14,.92,drift);
@@ -164,25 +188,28 @@ void main() {
     color *= 1.+.035*ripple;
     if (f==2) color+=vec3(.09,.09,.07)*glint;
     pattern *= .15;
+  } else if (id == ${BLOCK.LAVA}) {
+    vec2 flowPlane = f==2 || f==3 ? world.xz : vec2(world.x+world.z, world.y+time*.24);
+    vec2 p = floor(flowPlane*14.)/14.;
+    float seam = abs(sin(p.x*4.6 + sin(p.y*4.1 + time*.36))
+                   + .72*sin(p.y*5.7 + sin(p.x*3.6 - time*.28)));
+    vec3 crust = mix(vec3(.38,.095,.055), vec3(.83,.19,.045), smoothstep(.3,1.4,seam));
+    color = mix(vec3(1.,.76,.17), crust, smoothstep(.11,.64,seam));
+    emission = .88;
+    pattern *= .10;
   }
-  ${
-    traced
-      ? `
   vec3 normal = f==0 ? vec3(1,0,0) : f==1 ? vec3(-1,0,0) : f==3 ? vec3(0,-1,0) :
                 f==4 ? vec3(0,0,1) : f==5 ? vec3(0,0,-1) : vec3(0,1,0);
-  float facing = max(dot(normal, sunlight), 0.);
-  float direct = facing > 0. ? facing * sunVisibility(world) : 0.;
-  vec3 skyFill = vec3(.79,.84,.91) * (.87 + .12*normal.y);
-  vec3 light = skyFill + direct * vec3(.69,.55,.38);
-  color *= light * (1. + pattern + variation*.054) * mix(.77,1.,ao);`
-      : `
-  color *= (faceLight + pattern + variation*.054) * mix(.77,1.,ao);`
-  }
+  float direct = max(dot(normal, sunlight), 0.) * smoothstep(-.015,.09,sunlight.y);
+  ${traced ? 'if (direct > 0.) direct *= sunVisibility(world);' : ''}
+  vec3 sunshine = mix(vec3(.69,.55,.38), vec3(.92,.47,.22), skyLevels.y);
+  vec3 light = ambientLight() * (.87 + .12*normal.y) + direct * sunshine;
+  color *= mix(light, vec3(1.), emission) * (1. + pattern + variation*.054) * mix(.77,1.,ao);
   float fog = smoothstep(30.,fogEnd,distanceToEye)*.92;
-  vec3 haze = vec3(.74,.83,.81);
+  vec3 haze = horizonColor();
   if (submerged > .5) {
     fog = max(fog,smoothstep(1.,20.,distanceToEye));
-    haze = vec3(.15,.43,.48);
+    haze = ambientWater();
   }
   gl_FragColor = vec4(mix(color, haze, fog), 1.);
 }`;
@@ -194,6 +221,7 @@ varying FRAG_PREC vec2 screen;
 uniform vec3 rightV, upV, forwardV, eye;
 uniform vec2 lens;
 uniform float time, submerged;
+${CLOCK_LIGHT}
 float hash(vec2 p) {
   vec3 v = fract(vec3(p.xyx)*.1031);
   v += dot(v,v.yzx+33.33);
@@ -205,17 +233,34 @@ float noise(vec2 p) {
 }
 void main() {
   vec3 ray = normalize(forwardV + rightV*screen.x/lens.x + upV*screen.y/lens.y);
-  vec3 sky = mix(vec3(.74,.83,.81),vec3(.32,.60,.77),smoothstep(-.015,.80,ray.y));
-  vec3 solar = normalize(vec3(-.48,.57,-.66));
-  float sun = dot(ray,solar);
-  sky += vec3(.17,.13,.06)*pow(max(sun,0.),15.);
-  if (sun>.9988) sky = vec3(1.,.97,.81);
+  vec3 zenith = mix(vec3(.035,.050,.11),vec3(.32,.60,.77),skyLevels.x);
+  zenith = mix(zenith,vec3(.28,.33,.52),skyLevels.y*.62);
+  vec3 sky = mix(horizonColor(),zenith,smoothstep(-.015,.80,ray.y));
+  float sun = max(dot(ray,sunlight),0.);
+  float disc = 1.-smoothstep(.023,.029,length(ray-sunlight));
+  sky += mix(vec3(.17,.13,.06),vec3(.46,.22,.07),skyLevels.y) * pow(sun,18.);
+  sky = mix(sky,mix(vec3(1.,.97,.81),vec3(1.,.82,.52),skyLevels.y),
+            disc*smoothstep(-.04,.01,sunlight.y));
   if (ray.y > .015) {
+    if (sunlight.y < -.02) {
+      float night = 1.-smoothstep(-.22,-.02,sunlight.y);
+      vec2 stars = ray.xz / (1.+ray.y) * 107.;
+      vec2 cell = floor(stars);
+      float stellar = hash(cell);
+      vec2 center = .2+.6*vec2(hash(cell+2.7),hash(cell-6.1));
+      float spot = 1.-smoothstep(.025,.12,length(fract(stars)-center));
+      sky += vec3(.73,.79,.90)*spot*step(.94,stellar)*
+             night*smoothstep(.02,.3,ray.y);
+      float moon = 1.-smoothstep(.019,.024,length(ray+sunlight));
+      sky = mix(sky,vec3(.83,.88,.89),moon*(1.-skyLevels.x));
+    }
     vec2 cloud = floor((ray.xz * (90./ray.y) + eye.xz + vec2(time*.45,0.))*.20)*.12;
     float field = noise(cloud*.5)*.75 + noise(cloud*1.5)*.25;
-    if (field>.62) sky = mix(sky,vec3(.93,.94,.87),smoothstep(.62,.74,field)*smoothstep(.02,.19,ray.y)*.75);
+    vec3 cloudTint = mix(vec3(.14,.17,.26),vec3(.93,.94,.87),skyLevels.x);
+    cloudTint = mix(cloudTint,vec3(.91,.69,.60),skyLevels.y*.60);
+    if (field>.62) sky = mix(sky,cloudTint,smoothstep(.62,.74,field)*smoothstep(.02,.19,ray.y)*.75);
   }
-  if (submerged>.5) sky=vec3(.15,.43,.48);
+  if (submerged>.5) sky=ambientWater();
   gl_FragColor=vec4(sky,1.);
 }`;
 const distantVertex = `
@@ -231,13 +276,14 @@ precision mediump float;
 varying mediump vec3 color;
 varying mediump vec3 offset;
 uniform float submerged, innerRadius, fogEnd;
+${CLOCK_LIGHT}
 void main() {
   float dist=length(offset);
   if (length(offset.xz)<innerRadius) discard;
-  vec3 haze=vec3(.74,.83,.81);
+  vec3 haze=horizonColor();
   float fog=smoothstep(30.,fogEnd,dist)*.92;
-  if (submerged>.5) {haze=vec3(.15,.43,.48); fog=1.;}
-  gl_FragColor=vec4(mix(color,haze,fog),1.);
+  if (submerged>.5) {haze=ambientWater(); fog=1.;}
+  gl_FragColor=vec4(mix(color*terrainTint(),haze,fog),1.);
 }`;
 
 // A coarse height mesh carries the horizon beyond the full-resolution chunks.
@@ -290,13 +336,15 @@ const actorFragment = (traced) => `
 precision FRAG_PREC float;
 varying FRAG_PREC vec3 color, offset;
 uniform float submerged, fogEnd;
+${CLOCK_LIGHT}
 ${traced ? 'uniform highp vec3 eye;\n' + shadowGLSL : ''}
 void main() {
   float dist = length(offset);
   float fog = smoothstep(30.,fogEnd,dist)*.92;
-  vec3 haze = vec3(.74,.83,.81);
-  if (submerged>.5) { fog=max(fog,smoothstep(1.,20.,dist)); haze=vec3(.15,.43,.48); }
-  vec3 lit = color ${traced ? '* mix(vec3(.66,.72,.80), vec3(1.05,1.02,.97), sunVisibility(offset+eye))' : ''};
+  vec3 haze = horizonColor();
+  if (submerged>.5) { fog=max(fog,smoothstep(1.,20.,dist)); haze=ambientWater(); }
+  vec3 lit = color * terrainTint();
+  ${traced ? 'if (sunlight.y > .01) lit *= mix(vec3(.66,.72,.80),vec3(1.05,1.02,.97),sunVisibility(offset+eye));' : ''}
   gl_FragColor=vec4(mix(lit,haze,fog),1.);
 }`;
 const lineVertex = `attribute vec3 pos; uniform vec3 origin; ${CAMERA} void main(){gl_Position=project(origin+(pos-.5)*1.006+.5);}`;
@@ -380,7 +428,7 @@ export class VoxelRenderer {
     this.meshes = new Map();
     this.queue = [];
     this.center = '';
-    const camera = ['eye', 'lens', 'rightV', 'upV', 'forwardV'];
+    const camera = ['eye', 'lens', 'rightV', 'upV', 'forwardV', 'sunlight', 'skyLevels'];
     this.materialProgram = (traced) =>
       createProgram(
         gl,
@@ -525,7 +573,7 @@ export class VoxelRenderer {
     }
   }
 
-  draw(eye, basis, target, time, submerged, actorVertices) {
+  draw(eye, basis, target, time, submerged, actorVertices, lighting = DEFAULT_LIGHTING) {
     const { gl, canvas, profile } = this;
     const traced = this.quality === 'high';
     const ratio = Math.min(
@@ -545,6 +593,8 @@ export class VoxelRenderer {
     const setup = (p) => {
       gl.useProgram(p.program);
       gl.uniform3fv(p.eye, eye);
+      gl.uniform3fv(p.sunlight, lighting.sunlight);
+      gl.uniform2f(p.skyLevels, lighting.daylight, lighting.twilight);
       gl.uniform3fv(p.rightV, basis.right);
       gl.uniform3fv(p.upV, basis.up);
       gl.uniform3fv(p.forwardV, basis.forward);
