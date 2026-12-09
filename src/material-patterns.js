@@ -3,7 +3,20 @@ import { BLOCK } from './terrain.js';
 // A 16×16 face grid gives cut stone, wood grain, and manufactured seams a
 // consistent scale with existing blocks. Lighting is applied by the caller.
 export const materialPatterns = `
-  if (id == ${BLOCK.GRANITE}) {
+  if (id == ${BLOCK.TNT} || id == ${BLOCK.PRIMED_TNT}) {
+    if (f == 2 || f == 3) {
+      vec2 cap = mod(pix, 5.);
+      color = cap.x < 1. || cap.y < 1. ? vec3(.32,.15,.12) : vec3(.69,.27,.20);
+      if (distance(pix, vec2(7.5)) < 2.) color = vec3(.24,.22,.18);
+    } else {
+      if (mod(pix.x,5.) < 1.) color *= .65;
+      if (pix.y >= 6. && pix.y <= 10.) {
+        color = vec3(.93,.82,.56);
+        if (mod(pix.x - pix.y + 16.,8.) < 2.) color *= .35;
+      }
+    }
+    if (id == ${BLOCK.PRIMED_TNT}) color = mix(color, vec3(1.,.95,.75), .7*step(0.,sin(time*26.)));
+  } else if (id == ${BLOCK.GRANITE}) {
     if (fleck > .78) color = mix(color, vec3(.86,.78,.72), .65);
     if (grain < .14) color *= .62;
   } else if (id == ${BLOCK.BASALT} || id == ${BLOCK.LIMESTONE}) {
@@ -51,5 +64,9 @@ export const materialPatterns = `
   } else if (id == ${BLOCK.MOSS}) {
     if (fleck < .48) color = mix(color, vec3(.43,.45,.40), .85);
     if (grain > .84) color *= 1.1;
+  } else if (id == ${BLOCK.OBSIDIAN}) {
+    float fracture = mod(pix.x + floor(pix.y*.67) + floor(sin(pix.y*.5)*1.4) + 16., 13.);
+    color *= .74 + .26*fleck;
+    if (fracture < 1.) color = mix(color,vec3(.47,.37,.59),.58);
   }
 `;

@@ -123,8 +123,8 @@ test('third-person placement uses the face under the crosshair when the eyes see
   assert.deepEqual(pickBlock(store, eyes, view).previous, { x: 11, y: 8, z: 11 });
 });
 
-test('loadouts restore valid new IDs and repair removed, fluid, or missing slots', () => {
-  const slots = restoreHotbar([BLOCK.COPPER, BLOCK.AIR, 250, BLOCK.WATER]);
+test('loadouts restore valid new IDs and repair removed, derived, or missing slots', () => {
+  const slots = restoreHotbar([BLOCK.COPPER, BLOCK.AIR, 250, BLOCK.WATER_FLOW_1]);
   assert.equal(slots[0].id, BLOCK.COPPER);
   assert.deepEqual(slots.slice(1), HOTBAR.slice(1));
   assert.deepEqual(restoreHotbar(), HOTBAR);

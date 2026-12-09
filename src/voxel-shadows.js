@@ -104,15 +104,15 @@ export class ShadowVolume {
 export const shadowGLSL = `
 uniform sampler2D occupancy;
 uniform vec3 shadowOrigin;
-const vec3 sunlight = normalize(vec3(-.48, .57, -.66));
 float sunVisibility(vec3 surface) {
   vec3 p = surface - shadowOrigin + sunlight * .015;
   vec3 edge = min(p, ${EDGE}. - p);
   float edgeFade = smoothstep(0., 5., min(edge.x, min(edge.y, edge.z)));
   if (edgeFade <= 0.) return 1.;
   vec3 cell = floor(p);
-  vec3 delta = 1. / abs(sunlight);
-  vec3 next = (cell + step(vec3(0.), sunlight) - p) / sunlight;
+  vec3 delta = 1. / max(abs(sunlight),vec3(.000001));
+  vec3 next = abs(cell + step(vec3(0.), sunlight) - p) * delta;
+  next = mix(vec3(1.e6), next, step(vec3(.000001),abs(sunlight)));
   float distanceAlongRay = 0.;
   for (int i = 0; i < 36; ++i) {
     vec2 tile = vec2(mod(cell.y, ${TILES}.), floor(cell.y / ${TILES}.));

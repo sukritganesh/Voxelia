@@ -66,13 +66,9 @@ function cat(coat, stripe, bib) {
   return m.parts;
 }
 
-function dog() {
+function dog(white, tan, saddle, ear) {
   const m = model(),
     body = m.joint('body');
-  const white = 0xe6d9b9,
-    tan = 0xbb7950,
-    saddle = 0x494337,
-    ear = 0x855333;
   body(-4.15, 7, -6.2, 8.3, 7.8, 14.4, white);
   body(-4.36, 9.6, -4.6, 8.72, 5.65, 12.1, tan);
   body(-4.43, 11.6, -1.3, 8.86, 3.9, 7.4, saddle);
@@ -104,13 +100,9 @@ function dog() {
   return m.parts;
 }
 
-function sheep() {
+function sheep(wool, fleece, skin, hoof) {
   const m = model(),
     body = m.joint('body');
-  const wool = 0xe4ddc7,
-    fleece = 0xefe8d3,
-    skin = 0x736658,
-    hoof = 0x493f36;
   body(-5.65, 7.1, -7, 11.3, 10.7, 17.7, wool);
   body(-5.2, 16.2, -6.7, 10.4, 3.2, 16.6, fleece);
   body(-4.7, 7.4, -7.8, 9.4, 9.4, 1.5, fleece);
@@ -131,7 +123,7 @@ function sheep() {
   });
   const head = m.joint('head', 0, 15, -6.6);
   head(-3.4, 11.4, -12.4, 6.8, 7.1, 6, skin);
-  head(-2.75, 10.75, -13.15, 5.5, 3.45, 2.6, 0x65584d);
+  head(-2.75, 10.75, -13.15, 5.5, 3.45, 2.6, skin);
   head(-3.75, 17.4, -12.1, 7.5, 3.05, 6.45, fleece);
   for (const side of [-1, 1]) {
     head(side * 4.7 - 1.8, 16.15, -9.9, 3.6, 2.1, 2.4, skin);
@@ -161,11 +153,11 @@ function avatar() {
     body(side * 3.6 - 0.58, 35.6, -3.18, 1.16, 2.65, 7.5, leather);
     body(side * 2.5 - 0.54, 27.7, 6.45, 1.08, 6.4, 0.65, 0x584632);
     body(side * 2.5 - 0.73, 29.05, 6.76, 1.46, 1.25, 0.52, 0xc49b53);
-    const leg = m.joint(side < 0 ? 'strideL' : 'strideR', side * 3, 21, 0);
+    const leg = m.joint(side < 0 ? 'leftLeg' : 'rightLeg', side * 3, 21, 0);
     leg(side * 3 - 2.65, 4.1, -2.6, 5.3, 17.3, 5.2, 0x42515a);
     leg(side * 3 - 2.74, 3.4, -2.73, 5.48, 2.95, 5.46, 0x37434a);
     leg(side * 3 - 2.8, 0, -3.8, 5.6, 4, 6.65, 0x584333);
-    const arm = m.joint(side < 0 ? 'strideR' : 'strideL', side * 7.55, 36.7, 0);
+    const arm = m.joint(side < 0 ? 'leftArm' : 'rightArm', side * 7.55, 36.7, 0);
     arm(side * 7.55 - 1.95, 27, -2.48, 3.9, 10.25, 4.96, canvas);
     arm(side * 7.55 - 1.98, 26.75, -2.55, 3.96, 2.15, 5.1, 0x657e70);
     arm(side * 7.55 - 1.68, 21.65, -2.0, 3.36, 5.1, 4, 0xbe8a65);
@@ -185,10 +177,28 @@ function avatar() {
   return m.parts;
 }
 
-export const MODELS = {
-  cat: cat(0xc78a55, 0x8f5739, 0xe6c9a4),
-  silverCat: cat(0xa7a49a, 0x676b65, 0xe4ded1),
-  dog: dog(),
-  sheep: sheep(),
-  avatar: avatar(),
+// Each coat uses the same articulated anatomy. Its index is part of the world save.
+export const COATS = {
+  cat: [
+    cat(0xc78a55, 0x8f5739, 0xe6c9a4),
+    cat(0xa7a49a, 0x676b65, 0xe4ded1),
+    cat(0x45464b, 0x272931, 0xe0d9c7),
+    cat(0xb59b76, 0x584631, 0xcfc3a6),
+    cat(0xe9d9bb, 0xbb9b79, 0xf6ebd4),
+  ],
+  dog: [
+    dog(0xe6d9b9, 0xbb7950, 0x494337, 0x855333),
+    dog(0xf0dfb7, 0xcf9d5b, 0xbc8950, 0xa27646),
+    dog(0xd5bb99, 0x956e50, 0x604336, 0x583d31),
+    dog(0xc5aa8d, 0x9d7858, 0x32383a, 0x484037),
+    dog(0xdcdce1, 0x95999c, 0x61656b, 0x73767e),
+  ],
+  sheep: [
+    sheep(0xe4ddc7, 0xefe8d3, 0x736658, 0x493f36),
+    sheep(0xcfb89b, 0xe1cdb0, 0x715846, 0x513a31),
+    sheep(0x9d9b90, 0xb2b1a6, 0x665e55, 0x443c38),
+    sheep(0x515050, 0x676465, 0x393737, 0x282729),
+    sheep(0xa17d69, 0xb9937c, 0x634e42, 0x453931),
+  ],
 };
+export const AVATAR = avatar();

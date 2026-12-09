@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 export async function verifyLighting(page) {
   const result = await page.evaluate(async () => {
     const { VoxelRenderer } = await import('/src/voxel-renderer.js');
+    const { lightAt } = await import('/src/world-clock.js');
     const { viewBasis } = await import('/src/camera.js');
     const { BlockStore } = await import('/src/voxel-mesh.js');
     const { BLOCK, CHUNK_SIZE, WORLD_HEIGHT } = await import('/src/terrain.js');
@@ -28,8 +29,8 @@ export async function verifyLighting(page) {
       return Array.from(pixel);
     }
     let renderer;
-    function sampleGround() {
-      renderer.draw(eye, basis, null, 0, false);
+    function sampleGround(lighting) {
+      renderer.draw(eye, basis, null, 0, false, null, lighting);
       return centerPixel();
     }
     // A small red triangle near the far map edge disappears if vertex positions
@@ -70,6 +71,34 @@ export async function verifyLighting(page) {
       store.remember(1998, 66, 1997, BLOCK.AIR);
       renderer.invalidate(1998, 1997);
       const after = sampleGround();
+      // The old shadow pixel must be in daylight when the sun crosses the sky.
+      store.remember(1998, 66, 1997, BLOCK.STONE);
+      renderer.invalidate(1998, 1997);
+      const morning = sampleGround(lightAt(600));
+      const afternoon = sampleGround(lightAt(840));
+      const phases = ['performance', 'balanced', 'high'].map((profile) => {
+        renderer.setQuality(profile);
+        return { day: sampleGround(lightAt(720)), night: sampleGround(lightAt(0)) };
+      });
+      // Aim above a flat world. Both cameras look at the same altitude, but
+      // only the first one points directly at the midday solar disc.
+      const noon = lightAt(720);
+      const [sunX, sunY, sunZ] = noon.sunlight;
+      const sunYaw = Math.atan2(sunX, -sunZ);
+      function skyPixel(yaw) {
+        renderer.draw(
+          [eye[0], 144, eye[2]],
+          viewBasis(yaw, Math.asin(sunY)),
+          null,
+          0,
+          false,
+          null,
+          noon,
+        );
+        return centerPixel();
+      }
+      const sun = skyPixel(sunYaw),
+        away = skyPixel(sunYaw + Math.PI);
       const error = gl.getError();
       renderer.dispose();
       renderer = null;
@@ -97,6 +126,11 @@ export async function verifyLighting(page) {
       const memory = fallbackScene();
       return {
         profiles,
+        phases,
+        morning,
+        afternoon,
+        sun,
+        away,
         before,
         shadow,
         after,
@@ -114,6 +148,14 @@ export async function verifyLighting(page) {
   assert.equal(result.error, 0, 'WebGL error while drawing traced shadows');
   assert.ok(result.before[0] - result.shadow[0] > 12, 'The block must cast a visible shadow');
   assert.deepEqual(result.after, result.before, 'Removing the block must restore the lit pixel');
+  assert.ok(result.morning[0] - result.afternoon[0] > 12, 'The shadow must move with the sun');
+  assert.ok(
+    result.sun[0] > result.away[0] + 25,
+    'The solar disc must appear at its world direction',
+  );
+  for (const { day, night } of result.phases) {
+    assert.ok(day[0] > 2 * night[0], 'Night must visibly dim terrain on every quality profile');
+  }
   for (const fallback of [result.limited, result.memory]) {
     assert.equal(fallback.quality, 'balanced');
     assert.equal(fallback.error, 0);

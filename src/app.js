@@ -1,3 +1,4 @@
+import { mountClockPanel } from './clock-panel.js';
 import { icon } from './icons.js';
 import { renderDiorama } from './diorama.js';
 import { drawThumbnail } from './thumbnail.js';
@@ -225,7 +226,9 @@ const controls = [
   ['Toggle flight', ['F']],
   ['Fly up / down', ['Space', '/', 'Shift']],
   ['Break block', ['LMB']],
-  ['Place material', ['RMB']],
+  ['Place material / spawn animal', ['RMB']],
+  ['Dismiss animal', ['LMB']],
+  ['Prime targeted TNT', ['R']],
   ['Select hotbar slot', ['1', '–', '9', '/', 'Wheel']],
   ['Material palette', ['E']],
   ['Switch camera', ['V']],
@@ -239,6 +242,7 @@ function showGuide(tab = 'controls') {
     )
     .join('');
   const catalog = MATERIALS.slice(1)
+    .filter((m) => !m.hidden)
     .map((m) => `<div class="material">${materialIcon(m)}<span>${m.name}</span></div>`)
     .join('');
   openModal(
@@ -252,9 +256,10 @@ function showGuide(tab = 'controls') {
 function showSettings() {
   openModal(
     'settings',
-    `<h2>Settings</h2><div class="field"><label for="graphics-quality">Graphics quality</label><select id="graphics-quality" aria-describedby="graphics-help"><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High · Ray-traced sunlight</option></select><p class="graphics-help" id="graphics-help"></p></div><label class="setting-row">Show coordinates<input type="checkbox" id="pref-coords"></label><label class="setting-row">Show frame rate<input type="checkbox" id="pref-fps"></label><div class="field"><label for="sensitivity">Mouse sensitivity <span class="settings-value" id="sens-value"></span></label><input id="sensitivity" type="range" min="0.5" max="2" step="0.1"></div><div class="form-actions"><button class="btn primary" id="done-settings">Done</button></div>`,
+    `<h2>Settings</h2><div class="field"><label for="graphics-quality">Graphics quality</label><select id="graphics-quality" aria-describedby="graphics-help"><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High · Ray-traced sunlight</option></select><p class="graphics-help" id="graphics-help"></p></div><label class="setting-row">Show coordinates<input type="checkbox" id="pref-coords"></label><label class="setting-row">Show frame rate<input type="checkbox" id="pref-fps"></label><div class="field"><label for="sensitivity">Mouse sensitivity <span class="settings-value" id="sens-value"></span></label><input id="sensitivity" type="range" min="0.5" max="2" step="0.1"></div>${game ? '<div id="world-clock-settings"></div>' : ''}<div class="form-actions"><button class="btn primary" id="done-settings">Done</button></div>`,
     'Settings',
   );
+  if (game) mountClockPanel($('#world-clock-settings'), game.clock, () => game.save());
   const coords = $('#pref-coords'),
     fps = $('#pref-fps'),
     sensitivity = $('#sensitivity');
@@ -408,8 +413,8 @@ async function launch() {
       onHud: updateHud,
       onSlot: selectSlot,
       onPause: (reason) => (reason === 'materials' ? showMaterials() : showPause()),
-      onEdit: (key, block) => {
-        store.saveEdit(world.id, key, block).catch(saveFailed);
+      onEdits: (changes) => {
+        store.saveEdits(world.id, changes).catch(saveFailed);
       },
       onPlayerSave: (player) => {
         store.savePlayer(world.id, player).catch(saveFailed);

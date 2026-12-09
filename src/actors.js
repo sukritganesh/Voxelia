@@ -1,4 +1,7 @@
-import { BLOCK, MATERIALS, WORLD_SIZE, WORLD_HEIGHT } from './terrain.js';
+import { MATERIALS, WORLD_SIZE, WORLD_HEIGHT } from './terrain.js';
+import { COATS } from './actor-models.js';
+import { animalHitDistance } from './actor-mesh.js';
+import { fluidInfo } from './fluid-catalog.js';
 export { ActorMesh } from './actor-mesh.js';
 
 const SPECIES = ['cat', 'dog', 'sheep'];
@@ -37,7 +40,7 @@ function footing(store, x, z, reference, drop = 1) {
         const floor = store.at(cx, y - 1, cz);
         if (!MATERIALS[floor].solid) continue;
         const air = store.at(cx, y, cz);
-        if (MATERIALS[air].solid || air === BLOCK.WATER) continue;
+        if (MATERIALS[air].solid || fluidInfo(air)) continue;
         lowest = Math.min(lowest, y);
         highest = Math.max(highest, y);
         found = true;
@@ -48,30 +51,40 @@ function footing(store, x, z, reference, drop = 1) {
   for (let cx = left; cx <= right; cx++)
     for (let cz = back; cz <= front; cz++) {
       const id = store.at(cx, highest, cz);
-      if (MATERIALS[id].solid || id === BLOCK.WATER) return null;
+      if (MATERIALS[id].solid || fluidInfo(id)) return null;
     }
   return highest;
 }
 
-function lineOfSight(store, from, to) {
-  const dx = to.x - from.x,
-    dy = to.y + 0.45 - (from.y + 1.59),
-    dz = to.z - from.z;
-  const steps = Math.ceil(Math.hypot(dx, dy, dz) * 3);
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    if (
-      MATERIALS[
-        store.at(
-          Math.floor(from.x + dx * t),
-          Math.floor(from.y + 1.59 + dy * t),
-          Math.floor(from.z + dz * t),
-        )
-      ].solid
-    )
-      return false;
+// Visit every intersected cell, including thin diagonals at a corner.
+function solidDistance(store, eye, ray, limit) {
+  const cell = eye.map(Math.floor),
+    step = ray.map(Math.sign);
+  const delta = ray.map((v) => (v === 0 ? Infinity : Math.abs(1 / v)));
+  const next = ray.map((v, i) => (v === 0 ? Infinity : (cell[i] + (v > 0 ? 1 : 0) - eye[i]) / v));
+  for (let distance = 0; distance < limit; ) {
+    if (MATERIALS[store.at(...cell)].solid) return distance;
+    const i = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : next[1] < next[2] ? 1 : 2;
+    cell[i] += step[i];
+    distance = next[i];
+    next[i] += delta[i];
   }
-  return true;
+  return Infinity;
+}
+
+function lineOfSight(store, from, to) {
+  const eye = [from.x, from.y + 1.59, from.z];
+  const offset = [to.x - eye[0], to.y + 0.45 - eye[1], to.z - eye[2]];
+  const length = Math.hypot(...offset);
+  return (
+    length === 0 ||
+    solidDistance(
+      store,
+      eye,
+      offset.map((n) => n / length),
+      length,
+    ) === Infinity
+  );
 }
 
 function findSite(store, x, z, radius, observer, used = []) {
@@ -113,13 +126,14 @@ function findSite(store, x, z, radius, observer, used = []) {
   return best;
 }
 
-function animal(site, species, rng, yaw) {
+function animal(id, site, species, rng, yaw) {
   return {
     ...site,
     homeX: site.x,
     homeZ: site.z,
     species,
-    model: species === 'cat' && rng() < 0.3 ? 'silverCat' : species,
+    id,
+    coat: Math.floor(rng() * COATS[species].length),
     random: rng,
     yaw,
     heading: yaw,
@@ -150,19 +164,79 @@ function chooseAction(a, blocked = false) {
   } else if (blocked) a.heading = a.yaw + (rng() < 0.5 ? -1 : 1) * (1 + rng());
 }
 
+function serializeAnimal({ id, species, x, y, z, homeX, homeZ, yaw, coat }) {
+  return { id, species, x, y, z, homeX, homeZ, yaw, coat };
+}
+
+function withinMap(x, z) {
+  return (
+    Number.isFinite(x) &&
+    x >= 0.37 &&
+    x <= WORLD_SIZE - 0.37 &&
+    Number.isFinite(z) &&
+    z >= 0.37 &&
+    z <= WORLD_SIZE - 0.37
+  );
+}
+
+function restoreAnimal(seed, data, custom) {
+  if (
+    !data ||
+    !SPECIES.includes(data.species) ||
+    typeof data.id !== 'string' ||
+    (custom ? !/^placed-[1-9][0-9]*$/.test(data.id) : data.id !== 'arrival-' + data.species) ||
+    !withinMap(data.x, data.z) ||
+    !withinMap(data.homeX, data.homeZ) ||
+    !Number.isInteger(data.y) ||
+    data.y < 1 ||
+    data.y >= WORLD_HEIGHT ||
+    !Number.isFinite(data.yaw)
+  )
+    return null;
+  const { x, y, z } = data;
+  const a = animal(data.id, { x, y, z }, data.species, seeded(seed + '/' + data.id), data.yaw);
+  a.homeX = data.homeX;
+  a.homeZ = data.homeZ;
+  if (Number.isInteger(data.coat) && COATS[a.species][data.coat]) a.coat = data.coat;
+  return a;
+}
+
 export class Wildlife {
-  constructor(store, seed, player) {
+  constructor(store, seed, player, saved) {
     this.store = store;
     this.seed = String(seed);
     this.regions = new Map();
     this.animals = [];
     this.welcome = [];
+    this.placed = new Map();
+    this.dismissed = new Set(
+      Array.isArray(saved?.dismissed) ? saved.dismissed.filter((id) => typeof id === 'string') : [],
+    );
+    this.nextId = Number.isSafeInteger(saved?.nextId) && saved.nextId > 0 ? saved.nextId : 1;
+    if (Array.isArray(saved?.placed))
+      for (const item of saved.placed) {
+        const a = restoreAnimal(this.seed, item, true);
+        if (a) this.placed.set(a.id, a);
+      }
     this.center = '';
     // Place the first group on dry, visible ground near the entry direction.
     // Subsequent populations belong to seeded map cells, independent of visit order.
+    if (Array.isArray(saved?.welcome)) {
+      for (const item of saved.welcome) {
+        const a = restoreAnimal(this.seed, item, false);
+        if (a && !this.dismissed.has(a.id)) this.welcome.push(a);
+      }
+    } else this.createWelcome(player);
+    this.update(0, player);
+  }
+
+  createWelcome(player) {
+    const { store } = this;
     const sin = Math.sin(player.yaw),
       cos = Math.cos(player.yaw);
     SPECIES.forEach((species, i) => {
+      const id = 'arrival-' + species;
+      if (this.dismissed.has(id)) return;
       const depth = [4.15, 5.1, 6.4][i],
         side = [-1.8, 1.9, 0.15][i];
       const x = player.x + sin * depth + cos * side,
@@ -172,6 +246,7 @@ export class Wildlife {
         const rng = seeded(`${this.seed}/arrival/${species}`);
         this.welcome.push(
           animal(
+            id,
             site,
             species,
             rng,
@@ -180,7 +255,96 @@ export class Wildlife {
         );
       }
     });
-    this.update(0, player);
+  }
+
+  snapshot() {
+    return {
+      nextId: this.nextId,
+      placed: Array.from(this.placed.values(), serializeAnimal),
+      welcome: this.welcome.map(serializeAnimal),
+      dismissed: Array.from(this.dismissed),
+    };
+  }
+
+  spawn(species, cell, player) {
+    if (!SPECIES.includes(species) || !cell || ![cell.x, cell.y, cell.z].every(Number.isInteger))
+      return null;
+    const site = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 };
+    if (!withinMap(site.x, site.z) || site.y < 1 || site.y >= WORLD_HEIGHT) return null;
+    const idAt = this.store.at(cell.x, cell.y, cell.z);
+    if (
+      MATERIALS[idAt].solid ||
+      fluidInfo(idAt) ||
+      !MATERIALS[this.store.at(cell.x, cell.y - 1, cell.z)].solid
+    )
+      return null;
+    if (
+      Math.hypot(player.x - site.x, player.z - site.z) < 0.66 &&
+      player.y < site.y + 1 &&
+      player.y + 1.76 > site.y
+    )
+      return null;
+    if (
+      this.animals.some(
+        (a) => Math.hypot(a.x - site.x, a.z - site.z) < 0.74 && Math.abs(a.y - site.y) < 1,
+      )
+    )
+      return null;
+    let id;
+    do {
+      if (!Number.isSafeInteger(this.nextId)) this.nextId = 1;
+      id = 'placed-' + this.nextId++;
+    } while (this.placed.has(id));
+    const rng = seeded(this.seed + '/' + id);
+    const yaw = Math.atan2(player.x - site.x, site.z - player.z);
+    const a = animal(id, site, species, rng, yaw);
+    this.placed.set(id, a);
+    this.animals.push(a);
+    return a;
+  }
+
+  pick(eyes, view, maxCameraDistance = Infinity) {
+    const ray = view.basis.forward,
+      eye = view.eye;
+    const chase = Math.hypot(eye[0] - eyes[0], eye[1] - eyes[1], eye[2] - eyes[2]);
+    let nearest = Math.min(maxCameraDistance, 7 + chase);
+    nearest = Math.min(nearest, solidDistance(this.store, eye, ray, nearest));
+    let result = null;
+    for (const a of this.animals) {
+      const distance = animalHitDistance(a, eye, ray, nearest);
+      if (distance >= nearest) continue;
+      if (chase > 0) {
+        const offset = eye.map((v, i) => v + distance * ray[i] - eyes[i]);
+        const reach = Math.hypot(...offset);
+        if (
+          reach > 7 ||
+          (reach > 0 &&
+            solidDistance(
+              this.store,
+              eyes,
+              offset.map((v) => v / reach),
+              reach,
+            ) < reach)
+        )
+          continue;
+      }
+      result = a;
+      nearest = distance;
+    }
+    return result;
+  }
+
+  dismiss(a) {
+    const index = this.animals.indexOf(a);
+    if (index < 0) return false;
+    this.animals.splice(index, 1);
+    if (!this.placed.delete(a.id)) {
+      this.dismissed.add(a.id);
+      const arrival = this.welcome.indexOf(a);
+      if (arrival >= 0) this.welcome.splice(arrival, 1);
+      else this.regions.set(a.id, null);
+    }
+    return true;
   }
 
   populate(player) {
@@ -203,12 +367,14 @@ export class Wildlife {
         const rng = seeded(`${this.seed}/wildlife/${id}`);
         const x = (rx + 0.15 + rng() * 0.7) * CELL,
           z = (rz + 0.15 + rng() * 0.7) * CELL;
-        const site = this.welcome.some((a) => Math.hypot(a.homeX - x, a.homeZ - z) < 8)
-          ? null
-          : findSite(this.store, x, z, 3);
+        const site =
+          this.dismissed.has(id) ||
+          this.welcome.some((a) => Math.hypot(a.homeX - x, a.homeZ - z) < 8)
+            ? null
+            : findSite(this.store, x, z, 3);
         nearby.set(
           id,
-          site ? animal(site, SPECIES[Math.floor(rng() * 3)], rng, rng() * TAU) : null,
+          site ? animal(id, site, SPECIES[Math.floor(rng() * 3)], rng, rng() * TAU) : null,
         );
       }
     this.regions = nearby;
@@ -267,6 +433,7 @@ export class Wildlife {
       a.stride += ((speed ? Math.sin(a.travel * 10) * 0.35 : 0) - a.stride) * Math.min(1, 16 * dt);
       this.animals.push(a);
     };
+    for (const a of this.placed.values()) step(a);
     for (const a of this.welcome) step(a);
     for (const a of this.regions.values()) step(a);
   }

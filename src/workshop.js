@@ -1,0 +1,131 @@
+import { BLOCK, MATERIALS, WORLD_HEIGHT, WORLD_SIZE } from './terrain.js';
+
+// Boxes use sixteenth-metres in the unrotated cell, with the front toward -Z.
+// The upper furnace and far table half mesh independently across chunk seams.
+const models = {};
+function model(name, design) {
+  const boxes = [];
+  design((material, x, y, z, w, h, d) => boxes.push({ material, x, y, z, w, h, d }));
+  models[name] = boxes;
+}
+model('anvil', (b) => {
+  b('BASALT', 3, 0, 3, 10, 2, 10);
+  b('STEEL', 4, 2, 4, 8, 2, 8);
+  b('BASALT', 6, 4, 5, 4, 5, 6);
+  b('STEEL', 4, 8, 4, 9, 3, 8);
+  b('STEEL', 3, 11, 3, 12, 3, 9);
+  b('BASALT', 14, 11, 3, 1, 1, 9);
+  b('STEEL', 2, 11, 4, 2, 3, 7);
+  b('STEEL', 1, 11, 5, 1, 2, 5);
+  b('STEEL', 0, 12, 6, 1, 1, 3);
+});
+model('privy', (b) => {
+  b('WALNUT_PLANKS', 1, 0, 2, 14, 7, 12);
+  b('BASALT', 4, 7, 5, 8, 0.5, 7);
+  b('PLANKS', 1, 7, 2, 14, 2, 3);
+  b('PLANKS', 1, 7, 11, 14, 2, 3);
+  b('PLANKS', 1, 7, 5, 4, 2, 6);
+  b('PLANKS', 11, 7, 5, 4, 2, 6);
+  for (const x of [1, 5.7, 10.4]) b('PLANKS', x, 9, 13, 4.5, 6, 1.5);
+  b('WALNUT_PLANKS', 1, 14.5, 12.8, 14, 1.5, 2);
+  b('COPPER', 2, 2, 1.8, 1.2, 1.2, 0.4);
+  b('COPPER', 12.5, 2, 1.8, 1.2, 1.2, 0.4);
+});
+model('furnace', (b) => {
+  b('COBBLE', 1, 0, 1, 14, 2, 14);
+  b('BRICK', 1, 2, 1, 3, 8, 14);
+  b('BRICK', 12, 2, 1, 3, 8, 14);
+  b('BRICK', 4, 2, 11, 8, 8, 4);
+  b('BASALT', 4, 2, 3, 8, 1, 9);
+  b('BASALT', 4, 3, 10, 8, 6, 1);
+  b('WOOD', 5, 3, 4, 2, 2, 6);
+  b('WOOD', 9, 3, 4, 2, 2, 6);
+  b('LAVA', 6, 4, 6, 1.7, 3, 2);
+  b('LAVA', 8.2, 4, 6.8, 1.8, 4.5, 2.2);
+  b('BRICK', 1, 10, 1, 14, 5, 14);
+  b('STEEL', 0.75, 14, 0.75, 14.5, 1, 14.5);
+  b('COBBLE', 2, 15, 2, 12, 1, 12);
+});
+model('furnaceTop', (b) => {
+  b('COBBLE', 2, 0, 2, 12, 2, 12);
+  b('BRICK', 4, 2, 4, 8, 3, 8);
+  b('COPPER', 5, 5, 5, 6, 8, 6);
+  b('BASALT', 4.5, 7, 4.5, 7, 1, 7);
+  b('BASALT', 4, 13, 4, 8, 2, 8);
+  b('STEEL', 4, 15, 4, 8, 1, 1);
+  b('STEEL', 4, 15, 11, 8, 1, 1);
+  b('STEEL', 4, 15, 5, 1, 1, 6);
+  b('STEEL', 11, 15, 5, 1, 1, 6);
+});
+model('chair', (b) => {
+  for (const x of [2, 12])
+    for (const z of [2, 12]) b('WALNUT_PLANKS', x, 0, z, 2, z === 12 ? 15.5 : 7, 2);
+  for (const z of [1.5, 5.8, 10.1]) b('PLANKS', 1.3, 7, z, 13.4, 1.8, 4.1);
+  b('PLANKS', 2, 12.1, 12.25, 12, 1.3, 1.4);
+  b('PLANKS', 1.8, 14.5, 12.25, 12.4, 1.5, 1.5);
+});
+for (const [name, end] of [
+  ['table', false],
+  ['tableEnd', true],
+])
+  model(name, (b) => {
+    const x = end ? 11.7 : 2.1;
+    for (const z of [1.8, 11.8]) b('WALNUT_PLANKS', x, 0, z, 2.4, 14, 2.4);
+    for (const z of [2, 12]) b('WALNUT_PLANKS', end ? 0 : 2, 11, z, 14, 3, 2);
+    b('WALNUT_PLANKS', x, 11, 2, 2, 3, 12);
+    for (const z of [0.6, 4.3, 8, 11.7]) b('PLANKS', end ? 0 : 0.4, 14.1, z, 15.6, 1.9, 3.6);
+  });
+
+function rotated(x, z, turn) {
+  if (turn === 1) return [16 - z, x];
+  if (turn === 2) return [16 - x, 16 - z];
+  if (turn === 3) return [z, 16 - x];
+  return [x, z];
+}
+function companion(id) {
+  const m = MATERIALS[id];
+  if (!m?.fixture) return null;
+  if (m.fixture === 'furnace') return [0, 1, 0, id + 4];
+  if (m.fixture === 'furnaceTop') return [0, -1, 0, id - 4];
+  if (m.fixture !== 'table' && m.fixture !== 'tableEnd') return null;
+  const forward = m.fixture === 'table' ? 1 : -1;
+  const [dx, dz] = [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+  ][m.rotation];
+  return [dx * forward, 0, dz * forward, id + 4 * forward];
+}
+export function objectCells(x, y, z, id) {
+  const cells = [{ x, y, z, id }],
+    other = companion(id);
+  if (other) cells.push({ x: x + other[0], y: y + other[1], z: z + other[2], id: other[3] });
+  return cells;
+}
+export function placementCells(x, y, z, id, yaw) {
+  const rotation = (Math.round(yaw / (Math.PI / 2)) + 2 + 4) % 4;
+  return objectCells(x, y, z, MATERIALS[id].fixture ? id + rotation : id);
+}
+export function inBounds({ x, y, z }) {
+  return x >= 0 && z >= 0 && y >= 0 && x < WORLD_SIZE && z < WORLD_SIZE && y < WORLD_HEIGHT;
+}
+
+// Bake rotated box bounds once. Terrain vertices use ordinary material IDs,
+// so the same wood, metal, and masonry patterns appear on props and blocks.
+const modelCache = new Map();
+export function fixtureBoxes(id) {
+  if (modelCache.has(id)) return modelCache.get(id);
+  const { fixture, rotation } = MATERIALS[id];
+  const boxes = models[fixture].map(({ material, x, y, z, w, h, d }) => {
+    const [ax, az] = rotated(x, z, rotation),
+      [bx, bz] = rotated(x + w, z + d, rotation);
+    return {
+      material: BLOCK[material],
+      lo: [Math.min(ax, bx) / 16, y / 16, Math.min(az, bz) / 16],
+      hi: [Math.max(ax, bx) / 16, (y + h) / 16, Math.max(az, bz) / 16],
+    };
+  });
+  modelCache.set(id, boxes);
+  return boxes;
+}

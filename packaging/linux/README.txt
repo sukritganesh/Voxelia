@@ -12,9 +12,14 @@ keyboard, and mouse. All game files are included and work offline.
 Choose a starter world or select Create world. Use W, A, S, D to move, the
 mouse to look, Space to jump, and F to fly. Left-click to break a block and
 right-click to place one. Use 1–9 or the mouse wheel to select a hotbar slot.
-Press E to equip a material, or V to switch to the third-person surveyor.
+Press E to equip a material, furniture, or a tool. Spawn animals by right-clicking
+clear ground with their tool. Left-click an animal to dismiss it. Liquid tools
+place sources with right-click and remove them with left-click. Place TNT and
+press R while aiming at it to start its countdown.
+Hold Shift while walking to sprint. Press V to see the surveyor jump or glide.
 Hold Space while swimming into a one-block bank to climb out.
-Press Esc for the pause menu, Settings, and Field guide. In Settings you can
+Press Esc for the pause menu, Settings, and Field guide. The world clock in
+Settings lets you hold a time or set separate dawn, day, dusk and night lengths. In Settings you can
 change graphics quality or toggle the FPS counter. High enables ray-traced
 sunlight on supported devices. Performance reduces resolution and view distance.
 

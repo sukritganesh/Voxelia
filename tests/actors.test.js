@@ -109,3 +109,93 @@ test('posed animal meshes fit in one metre, and a standing avatar fits below two
   assert.ok(Math.abs(size(avatar)[1] - 1.76) < 0.001);
   assert.equal(mesh.build([], null, 0.016, eye).length, 0);
 });
+
+test('placed animals keep their unique coat and position, and dismissed wildlife stays away', () => {
+  const world = new Wildlife(meadow(), 'coat choices', player);
+  const variants = new Map();
+  for (const [row, species] of ['sheep', 'dog', 'cat'].entries()) {
+    const coats = new Set();
+    for (let n = 0; n < 12; n++) {
+      const a = world.spawn(species, { x: 101 + n, y: 11, z: 105 + row }, player);
+      assert.ok(a);
+      coats.add(a.coat);
+      variants.set(a.id, a.coat);
+    }
+    assert.ok(coats.size >= 2, species + ' has distinct coats');
+  }
+  const custom = Array.from(world.placed.values())[0];
+  const arrival = world.welcome[0];
+  const regional = [...world.regions.values()].find(Boolean);
+  for (const a of [custom, arrival, regional]) {
+    assert.equal(world.dismiss(a), true);
+    assert.equal(world.dismiss(a), false);
+  }
+  for (let i = 0; i < 100; i++) world.update(0.03, player);
+  const saved = JSON.parse(JSON.stringify(world.snapshot()));
+  const restored = new Wildlife(meadow(), 'coat choices', player, saved);
+  for (const a of restored.placed.values()) {
+    assert.equal(a.coat, variants.get(a.id));
+    const { x, y, z } = world.placed.get(a.id);
+    assert.deepEqual([a.x, a.y, a.z], [x, y, z]);
+  }
+  restored.update(0, { ...player, x: 800 });
+  restored.update(0, player);
+  for (const a of [custom, arrival, regional])
+    assert.ok(!restored.animals.some((b) => a.id === b.id));
+  assert.equal(restored.placed.size, 35);
+});
+
+test('animal picking follows the model silhouette and honors range and obstructed views', () => {
+  const store = meadow();
+  const wildlife = new Wildlife(store, 'pick', player);
+  const a = wildlife.spawn('dog', { x: 100, y: 11, z: 103 }, player);
+  const aim = (eye, point) => {
+    const delta = point.map((p, i) => p - eye[i]);
+    return { eye, basis: { forward: delta.map((n) => n / Math.hypot(...delta)) } };
+  };
+  const eyes = [100.5, 12.59, 100.5],
+    body = [a.x, a.y + 0.39, a.z];
+  const straight = aim(eyes, body);
+  assert.equal(wildlife.pick(eyes, straight), a);
+  assert.equal(wildlife.pick(eyes, straight, 1), null);
+  assert.equal(wildlife.pick(eyes, aim(eyes, [a.x + 0.5, a.y + 0.9, a.z])), null);
+  assert.equal(wildlife.pick([100.5, 12.59, 95], aim([100.5, 12.59, 95], body)), null);
+  // The shoulder camera has a clear line past the wall but the player does not.
+  const chase = aim([103, 12.59, 101.5], body);
+  assert.equal(wildlife.pick(eyes, chase), a);
+  const floor = store.at;
+  store.at = (x, y, z) =>
+    x === 100 && z === 101 && y >= 11 && y <= 13 ? BLOCK.STONE : floor(x, y, z);
+  assert.equal(wildlife.pick(eyes, straight), null);
+  assert.equal(wildlife.pick(eyes, chase), null);
+});
+
+test('an animal requires dry, supported ground and space separate from its neighbors', () => {
+  const store = meadow();
+  const wildlife = new Wildlife(store, 'shore', player);
+  const cell = { x: 102, y: 11, z: 102 };
+  assert.equal(wildlife.spawn('cat', { ...cell, y: 15 }, player), null);
+  assert.equal(wildlife.spawn('cat', { ...cell, x: 100, z: 100 }, player), null);
+  const floor = store.at;
+  store.at = (x, y, z) => (x === 102 && z === 102 && y === 11 ? BLOCK.WATER : floor(x, y, z));
+  assert.equal(wildlife.spawn('cat', cell, player), null);
+  store.at = floor;
+  assert.ok(wildlife.spawn('cat', cell, player));
+  assert.equal(wildlife.spawn('cat', cell, player), null);
+});
+
+test('the surveyor tucks a leg in a jump, opens both arms in flight, and settles after landing', () => {
+  const mesh = new ActorMesh();
+  const idle = mesh.playerPose(player, 0.1, { grounded: true });
+  const jump = mesh.playerPose(player, 0.3, { grounded: false, velocity: 6 });
+  assert.ok(jump.leftLeg > 0.6 && jump.rightLeg < -0.25);
+  assert.ok(jump.rightArm > jump.leftArm + 0.7);
+  const landing = mesh.playerPose(player, 0.02, { grounded: true });
+  assert.ok(landing.y < idle.y);
+  for (let i = 0; i < 40; i++) mesh.playerPose(player, 0.05, { grounded: true });
+  let fly = {};
+  for (let i = 0; i < 12; i++)
+    fly = mesh.playerPose({ ...player, z: player.z - i * 0.2 }, 0.04, { flying: true });
+  assert.ok(fly.spread > 0.8 && fly.lean < -0.55);
+  assert.ok(fly.leftLeg < 0 && fly.rightLeg < 0);
+});

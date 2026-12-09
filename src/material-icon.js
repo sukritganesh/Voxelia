@@ -1,3 +1,4 @@
+import { workshopIcon } from './workshop-icon.js';
 import { BLOCK } from './terrain.js';
 
 const tiles = {
@@ -131,12 +132,12 @@ function plant(id) {
 
 export function materialIcon(material) {
   const { id, color, object } = material;
-  let art;
-  if (object) art = plant(id);
-  else if (id === BLOCK.AIR)
+  let art = workshopIcon(material);
+  if (!art && object) art = plant(id);
+  if (id === BLOCK.AIR)
     art =
       '<path fill="none" stroke="#91a197" stroke-dasharray="2 2" d="m16 2 14 7v14l-14 7-14-7V9z"/>';
-  else {
+  else if (!art) {
     const pattern = texture[id] || 'stone';
     const cap = id === BLOCK.GRASS ? color : null;
     const side = cap ? '#916f4b' : color;
