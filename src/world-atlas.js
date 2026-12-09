@@ -14,6 +14,27 @@ export function mountSurveyPlate(host, onSelect) {
   const map = host.querySelector('.survey-map'),
     stops = host.querySelector('.survey-stops');
   const control = onSelect ? 'button' : 'span';
+  if (onSelect) {
+    const pick = document.createElement('button');
+    pick.className = 'map-pick';
+    pick.type = 'button';
+    pick.setAttribute('aria-label', 'Choose a point on the relief map');
+    pick.onclick = (event) => {
+      const rect = pick.getBoundingClientRect();
+      const u = event.detail ? (event.clientX - rect.left) / rect.width : 0.5;
+      const v = event.detail ? (event.clientY - rect.top) / rect.height : 0.5;
+      for (const el of host.querySelectorAll('[aria-pressed="true"]'))
+        el.setAttribute('aria-pressed', 'false');
+      pick.style.setProperty('--pick-x', 100 * u + '%');
+      pick.style.setProperty('--pick-z', 100 * v + '%');
+      pick.classList.add('has-point');
+      onSelect({
+        x: Math.round(minX + u * (maxX - minX)),
+        z: Math.round(minZ + v * (maxZ - minZ)),
+      });
+    };
+    map.append(pick);
+  }
   for (const [i, site] of TAHOE_LANDMARKS.entries()) {
     const pin = document.createElement(control),
       entry = document.createElement(control);
@@ -29,6 +50,7 @@ export function mountSurveyPlate(host, onSelect) {
       pin.type = entry.type = 'button';
       pin.setAttribute('aria-label', site.name + ' on map');
       pin.onclick = entry.onclick = () => {
+        map.querySelector('.map-pick').classList.remove('has-point');
         for (const el of host.querySelectorAll('[aria-pressed]'))
           el.setAttribute('aria-pressed', 'false');
         pin.setAttribute('aria-pressed', 'true');
@@ -50,7 +72,7 @@ export function mountSurveyPlate(host, onSelect) {
 
 export function mountTravelPanel(host, game, preset, resume) {
   const survey = preset === 'tahoe';
-  host.innerHTML = `<h2>World atlas</h2><p class="modal-intro">${survey ? 'Select a landmark or enter block coordinates.' : 'Enter block coordinates to travel to the surface.'}</p>
+  host.innerHTML = `<h2>World atlas</h2><p class="modal-intro">${survey ? 'Pick a point on the map, select a landmark, or enter block coordinates.' : 'Enter block coordinates to travel to the surface.'}</p>
     ${survey ? '<div class="travel-plate"></div>' : ''}
     <form class="travel-form"><div class="travel-fields">
     <div class="field"><label for="travel-x">X · East</label><input id="travel-x" required autocomplete="off" spellcheck="false" maxlength="24"></div>
@@ -64,6 +86,7 @@ export function mountTravelPanel(host, game, preset, resume) {
   let yaw;
   const clearSite = () => {
     yaw = undefined;
+    host.querySelector('.map-pick')?.classList.remove('has-point');
     for (const el of host.querySelectorAll('[aria-pressed="true"]'))
       el.setAttribute('aria-pressed', 'false');
   };
@@ -72,7 +95,7 @@ export function mountTravelPanel(host, game, preset, resume) {
     mountSurveyPlate(host.querySelector('.travel-plate'), (site) => {
       x.value = site.x;
       z.value = site.z;
-      yaw = Math.atan2(site.lookX, -site.lookZ);
+      yaw = site.lookX === undefined ? undefined : Math.atan2(site.lookX, -site.lookZ);
     });
   const form = host.querySelector('form'),
     error = form.querySelector('.form-error');

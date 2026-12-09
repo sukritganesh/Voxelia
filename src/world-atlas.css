@@ -59,6 +59,24 @@
   font: 500 9px var(--mono);
   padding: 0;
 }
+.map-pick {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  cursor: crosshair;
+}
+.map-pick.has-point::after {
+  content: '';
+  position: absolute;
+  left: var(--pick-x);
+  top: var(--pick-z);
+  width: 10px;
+  height: 10px;
+  border: 2px solid white;
+  outline: 1px solid #20291f;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: #db9f37;
+}
 .map-north,
 .map-scale {
   position: absolute;

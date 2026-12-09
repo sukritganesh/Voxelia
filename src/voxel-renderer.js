@@ -1,5 +1,15 @@
 import { BLOCK, MATERIALS, WORLD_SIZE, CHUNK_SIZE, SEA_LEVEL } from './terrain.js';
 import { buildMesh } from './voxel-mesh.js';
+import {
+  buildSurveyMesh,
+  surveyInView,
+  TahoeSurfaceMaps,
+  surveyVaryings,
+  surveyVertexUniforms,
+  surveyProjection,
+  surveyFragmentUniforms,
+  surveyColor,
+} from './tahoe-landscape.js';
 import { ShadowVolume, shadowGLSL } from './voxel-shadows.js';
 import { materialPatterns } from './material-patterns.js';
 import { lightAt } from './world-clock.js';
@@ -101,7 +111,7 @@ vec3 terrainTint() {
     mix(vec3(1.),vec3(1.,.83,.73),skyLevels.y);
 }`;
 const DEFAULT_LIGHTING = lightAt(840);
-const terrainFragment = (traced) => `
+const terrainFragment = (traced, tahoe) => `
 precision FRAG_PREC float;
 varying FRAG_PREC vec2 tile;
 varying FRAG_PREC vec3 world, offset;
@@ -175,6 +185,22 @@ void main() {
     }
   }
   ${materialPatterns}
+  ${
+    tahoe
+      ? `
+  if (id == ${BLOCK.GRANITE} || id == ${BLOCK.STONE}) {
+    color = mix(vec3(.49,.50,.48),vec3(.65,.64,.60),fleck);
+    pattern = (grain-.5)*.095;
+  } else if (id == ${BLOCK.LEAVES}) {
+    color = vec3(.175,.32,.235);
+    pattern *= .75;
+  } else if (id == ${BLOCK.GRASS} && f == 2) {
+    color = vec3(.405,.485,.32);
+  } else if (id == ${BLOCK.SNOW}) {
+    color = vec3(.80,.84,.84);
+  }`
+      : ''
+  }
   float distanceToEye = length(offset);
   pattern *= 1.-.83*smoothstep(16.,66.,distanceToEye);
   float emission = 0.;
@@ -184,7 +210,11 @@ void main() {
     float drift = sin(waterPixel.x*.62+waterPixel.y*.21+time*.44);
     float ripple = sin(waterPixel.y*4.1+waterPixel.x*.71+drift+time*.85);
     float glint = smoothstep(.86,.98,ripple)*smoothstep(.14,.92,drift);
-    color = mix(vec3(.38,.70,.62),vec3(.14,.46,.50),ao);
+    color = ${
+      tahoe
+        ? 'mix(vec3(.27,.56,.54),vec3(.115,.34,.455),ao)'
+        : 'mix(vec3(.38,.70,.62),vec3(.14,.46,.50),ao)'
+    };
     color *= 1.+.035*ripple;
     if (f==2) color+=vec3(.09,.09,.07)*glint;
     pattern *= .15;
@@ -263,44 +293,69 @@ void main() {
   if (submerged>.5) sky=ambientWater();
   gl_FragColor=vec4(sky,1.);
 }`;
-const distantVertex = `
+const distantVertex = (tahoe) => `
 attribute vec3 pos, tint;
 ${CAMERA}
 varying mediump vec3 color;
 varying mediump vec3 offset;
+${tahoe ? surveyVaryings + surveyVertexUniforms : ''}
 void main() {
-  color=tint; offset=pos-eye; gl_Position=project(pos);
+  color=tint;
+  ${tahoe ? surveyProjection : ''}
+  offset=(pos-eye)/1024.;
+  gl_Position=project(pos);
+  // A separate depth pass lets the horizon reach tens of kilometres while
+  // nearby blocks keep their original depth precision.
+  gl_Position.z=gl_Position.w-.08;
 }`;
-const distantFragment = `
+const distantFragment = (tahoe) => `
 precision mediump float;
 varying mediump vec3 color;
 varying mediump vec3 offset;
 uniform float submerged, innerRadius, fogEnd;
+${tahoe ? surveyVaryings + surveyFragmentUniforms : ''}
 ${CLOCK_LIGHT}
 void main() {
   float dist=length(offset);
-  if (length(offset.xz)<innerRadius) discard;
+  if (length(offset.xz)<innerRadius/1024.) discard;
   vec3 haze=horizonColor();
-  float fog=smoothstep(30.,fogEnd,dist)*.92;
+  float fog=smoothstep(.0293,fogEnd,dist)*.92;
+  vec3 surface=color;
+  ${
+    tahoe
+      ? surveyColor +
+        `
+  float aerial = 1.-exp(-dist*.029);
+  fog = max(fog, aerial*.80);
+  haze = mix(haze, vec3(.65,.75,.80)*terrainTint(),.38);
+  `
+      : ''
+  }
   if (submerged>.5) {haze=ambientWater(); fog=1.;}
-  gl_FragColor=vec4(mix(color*terrainTint(),haze,fog),1.);
+  gl_FragColor=vec4(mix(surface*terrainTint(),haze,fog),1.);
 }`;
 
 // A coarse height mesh carries the horizon beyond the full-resolution chunks.
 function distantLandscape(terrain, cx, cz, { horizon: span, step }) {
-  const width = (2 * span) / step + 1;
+  const axis = [];
+  for (let offset = -span; offset <= span; offset += step) axis.push(offset);
+  const width = axis.length;
+  const waterline = terrain.seaLevel ?? SEA_LEVEL;
   const samples = [],
     output = [];
   for (let iz = 0; iz < width; iz++)
     for (let ix = 0; ix < width; ix++) {
-      const x = cx - span + ix * step,
-        z = cz - span + iz * step;
-      const column = terrain.getColumn(x, z);
+      const x = cx + axis[ix],
+        z = cz + axis[iz];
+      const column = terrain.getColumn(
+        x === terrain.frame?.maxX ? x - 1 : x,
+        z === terrain.frame?.maxZ ? z - 1 : z,
+      );
       samples.push({
         x,
         z,
-        y: Math.max(SEA_LEVEL, column.height) + 1,
-        id: column.height < SEA_LEVEL ? BLOCK.WATER : column.surface,
+        y: Math.max(column.waterLevel ?? waterline, column.height) + 1,
+        id: column.height < (column.waterLevel ?? waterline) ? BLOCK.WATER : column.surface,
       });
     }
   const colors = MATERIALS.map((m) =>
@@ -313,9 +368,14 @@ function distantLandscape(terrain, cx, cz, { horizon: span, step }) {
         b = samples[i + 1],
         c = samples[i + width + 1],
         d = samples[i + width];
-      if (a.x < 0 || a.z < 0 || c.x > WORLD_SIZE || c.z > WORLD_SIZE) continue;
-      const slopeX = (b.y - a.y) / step,
-        slopeZ = (d.y - a.y) / step;
+      if (
+        terrain.frame
+          ? !terrain.frame.contains(a.x, a.z) || !terrain.frame.contains(c.x - 1, c.z - 1)
+          : a.x < 0 || a.z < 0 || c.x > WORLD_SIZE || c.z > WORLD_SIZE
+      )
+        continue;
+      const slopeX = (b.y - a.y) / (b.x - a.x),
+        slopeZ = (d.y - a.y) / (d.z - a.z);
       const shade =
         0.73 +
         0.36 * Math.max(0, (0.9 + 0.32 * slopeX + 0.29 * slopeZ) / Math.hypot(1, slopeX, slopeZ));
@@ -389,10 +449,10 @@ function createProgram(gl, vs, fs, attributes, uniforms) {
   return result;
 }
 
-function makeBuffer(gl, data) {
+function makeBuffer(gl, data, target = gl.ARRAY_BUFFER) {
   const buffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.bindBuffer(target, buffer);
+  gl.bufferData(target, data, gl.STATIC_DRAW);
   return buffer;
 }
 
@@ -426,6 +486,7 @@ export class VoxelRenderer {
     this.gl = gl;
     this.store = store;
     this.meshes = new Map();
+    const tahoe = store.terrain.preset === 'tahoe';
     this.queue = [];
     this.center = '';
     const camera = ['eye', 'lens', 'rightV', 'upV', 'forwardV', 'sunlight', 'skyLevels'];
@@ -433,7 +494,7 @@ export class VoxelRenderer {
       createProgram(
         gl,
         terrainVertex,
-        terrainFragment(traced),
+        terrainFragment(traced, tahoe),
         ['pos', 'uv', 'face', 'material', 'shade'],
         [...camera, 'origin', 'time', 'submerged', 'fogEnd', 'occupancy', 'shadowOrigin'],
       );
@@ -452,12 +513,22 @@ export class VoxelRenderer {
     this.line = createProgram(gl, lineVertex, lineFragment, ['pos'], [...camera, 'origin']);
     this.distant = createProgram(
       gl,
-      distantVertex,
-      distantFragment,
+      distantVertex(tahoe),
+      distantFragment(tahoe),
       ['pos', 'tint'],
-      [...camera, 'submerged', 'innerRadius', 'fogEnd'],
+      [
+        ...camera,
+        'submerged',
+        'innerRadius',
+        'fogEnd',
+        'surveyOrigin',
+        'basinMap',
+        'emeraldMap',
+        'mapReady',
+      ],
     );
     this.landscape = null;
+    this.surveyMaps = tahoe ? new TahoeSurfaceMaps(gl) : null;
     this.skyData = makeBuffer(gl, new Float32Array([-1, -1, 3, -1, -1, 3]));
     this.lineData = makeBuffer(gl, lineVertices());
     this.canTrace = !!gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision;
@@ -485,8 +556,7 @@ export class VoxelRenderer {
       this.quality = quality;
       this.profile = PROFILES[quality];
       this.center = '';
-      if (this.landscape) this.gl.deleteBuffer(this.landscape.buffer);
-      this.landscape = null;
+      this.clearLandscape();
     }
     return quality;
   }
@@ -497,8 +567,8 @@ export class VoxelRenderer {
       cz = Math.floor(z / CHUNK_SIZE);
     for (let dz = -1; dz <= 1; dz++)
       for (let dx = -1; dx <= 1; dx++) {
-        if (dx && x % CHUNK_SIZE !== (dx < 0 ? 0 : CHUNK_SIZE - 1)) continue;
-        if (dz && z % CHUNK_SIZE !== (dz < 0 ? 0 : CHUNK_SIZE - 1)) continue;
+        if (dx && (x & (CHUNK_SIZE - 1)) !== (dx < 0 ? 0 : CHUNK_SIZE - 1)) continue;
+        if (dz && (z & (CHUNK_SIZE - 1)) !== (dz < 0 ? 0 : CHUNK_SIZE - 1)) continue;
         const key = cx + dx + ',' + (cz + dz),
           existing = this.meshes.get(key);
         if (existing) {
@@ -509,6 +579,23 @@ export class VoxelRenderer {
     this.center = '';
   }
 
+  clearLandscape() {
+    if (this.landscape) {
+      this.gl.deleteBuffer(this.landscape.buffer);
+      if (this.landscape.elements) this.gl.deleteBuffer(this.landscape.elements);
+      this.landscape = null;
+    }
+  }
+
+  resetWorld() {
+    for (const m of this.meshes.values()) this.gl.deleteBuffer(m.buffer);
+    this.clearLandscape();
+    this.meshes.clear();
+    this.center = '';
+    this.queue.length = 0;
+    if (this.shadows) this.shadows.dirty = true;
+  }
+
   stream(eye, forward) {
     const { radius } = this.profile;
     const cx = Math.floor(eye[0] / CHUNK_SIZE),
@@ -516,13 +603,18 @@ export class VoxelRenderer {
     const farX = Math.floor(cx / 4) * 64,
       farZ = Math.floor(cz / 4) * 64;
     if (this.landscape?.x !== farX || this.landscape?.z !== farZ) {
-      if (this.landscape) this.gl.deleteBuffer(this.landscape.buffer);
-      const data = distantLandscape(this.store.terrain, farX, farZ, this.profile);
+      this.clearLandscape();
+      const terrain = this.store.terrain;
+      const nearSurvey = this.surveyMaps && surveyInView(terrain.frame, farX, farZ);
+      const survey =
+        nearSurvey && buildSurveyMesh(terrain, farX, farZ, this.quality === 'performance');
+      const data = survey ? survey.vertices : distantLandscape(terrain, farX, farZ, this.profile);
       this.landscape = {
         x: farX,
         z: farZ,
         buffer: makeBuffer(this.gl, data),
-        count: data.length / 6,
+        elements: survey ? makeBuffer(this.gl, survey.indices, this.gl.ELEMENT_ARRAY_BUFFER) : null,
+        count: survey ? survey.indices.length : data.length / 6,
       };
     }
     const center = cx + ',' + cz;
@@ -544,10 +636,7 @@ export class VoxelRenderer {
           if (
             d > radius + 0.2 ||
             this.meshes.has(key) ||
-            x < 0 ||
-            z < 0 ||
-            (x + 1) * CHUNK_SIZE > WORLD_SIZE ||
-            (z + 1) * CHUNK_SIZE > WORLD_SIZE
+            !this.store.contains(x * CHUNK_SIZE, 0, z * CHUNK_SIZE)
           )
             continue;
           this.queue.push({
@@ -617,20 +706,25 @@ export class VoxelRenderer {
     gl.enable(gl.DEPTH_TEST);
     const far = this.distant;
     setup(far);
+    this.surveyMaps?.apply(far, this.store.terrain.frame, !!this.landscape.elements);
     gl.uniform1f(far.submerged, +submerged);
     gl.uniform1f(far.innerRadius, (profile.radius - 2) * CHUNK_SIZE);
-    gl.uniform1f(far.fogEnd, profile.fog);
+    const fogEnd = this.landscape.elements ? 44000 : profile.fog;
+    gl.uniform1f(far.fogEnd, fogEnd / 1024);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.landscape.buffer);
     bind(far.pos, 3, 24, 0);
     bind(far.tint, 3, 24, 12);
-    gl.drawArrays(gl.TRIANGLES, 0, this.landscape.count);
+    if (this.landscape.elements) {
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.landscape.elements);
+      gl.drawElements(gl.TRIANGLES, this.landscape.count, gl.UNSIGNED_SHORT, 0);
+    } else gl.drawArrays(gl.TRIANGLES, 0, this.landscape.count);
     gl.disableVertexAttribArray(far.pos);
     gl.disableVertexAttribArray(far.tint);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     const t = traced ? this.tracedTerrain : this.terrain;
     setup(t);
     if (traced) this.shadows.bind(t);
-    gl.uniform1f(t.fogEnd, profile.fog);
+    gl.uniform1f(t.fogEnd, Math.min(4096, fogEnd));
     gl.uniform1f(t.time, time);
     gl.uniform1f(t.submerged, +submerged);
     for (const m of this.meshes.values()) {
@@ -655,7 +749,7 @@ export class VoxelRenderer {
       const actor = traced ? this.tracedActor : this.actor;
       setup(actor);
       if (traced) this.shadows.bind(actor);
-      gl.uniform1f(actor.fogEnd, profile.fog);
+      gl.uniform1f(actor.fogEnd, Math.min(4096, fogEnd));
       gl.uniform1f(actor.submerged, +submerged);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.actorData);
       gl.bufferData(gl.ARRAY_BUFFER, actorVertices, gl.STREAM_DRAW);
@@ -678,10 +772,11 @@ export class VoxelRenderer {
   dispose() {
     for (const m of this.meshes.values()) this.gl.deleteBuffer(m.buffer);
     this.shadows?.dispose();
+    this.surveyMaps?.dispose();
     this.gl.deleteBuffer(this.actorData);
     this.gl.deleteBuffer(this.skyData);
     this.gl.deleteBuffer(this.lineData);
-    if (this.landscape) this.gl.deleteBuffer(this.landscape.buffer);
+    this.clearLandscape();
     for (const p of [
       this.terrain,
       this.sky,

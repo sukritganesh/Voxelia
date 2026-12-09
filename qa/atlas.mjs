@@ -59,6 +59,9 @@ export async function verifyAtlas(browser) {
       await page.getByRole('dialog', { name: 'World atlas' }).waitFor({ state: 'hidden' });
     };
     await openAtlas();
+    await page.getByRole('button', { name: 'Choose a point on the relief map' }).press('Enter');
+    assert.equal(await page.locator('#travel-x').inputValue(), '0');
+    assert.equal(await page.locator('#travel-z').inputValue(), '6144');
     await page.locator('button.map-entry').filter({ hasText: 'Freel Peak' }).press('Enter');
     const peakX = await page.locator('#travel-x').inputValue(),
       peakZ = await page.locator('#travel-z').inputValue();
