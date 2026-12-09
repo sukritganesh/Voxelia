@@ -21,7 +21,7 @@ test('identical seeds reproduce terrain regardless of chunk generation order', (
   assert.deepEqual(b.getChunk(127, 129), second);
   assert.deepEqual(b.getChunk(126, 129), first);
   assert.notDeepEqual(c.getChunk(126, 129), first);
-  assert.equal(first.length, WORLD_HEIGHT * CHUNK_SIZE ** 2);
+  assert.equal(first.length, a.height * CHUNK_SIZE ** 2);
 });
 
 test('each world has finite bounds, a solid floor and a waterway', () => {
@@ -99,4 +99,92 @@ test('preset geology gives mesa strata and alpine snow', () => {
   const chunk = mesa.getChunk(120, 130);
   for (const block of [BLOCK.STONE, BLOCK.OCHRE, BLOCK.TERRACOTTA, BLOCK.SCRUB])
     assert.ok(chunk.includes(block));
+});
+
+test('vast worlds count every metre at either signed edge and cover 2048 vertical cells', () => {
+  const edge = 5n * 10n ** 19n;
+  const world = createTerrain('last metre', 'alpine', {
+    format: 2,
+    origin: { x: edge - 16n, z: -edge },
+  });
+  const frame = world.frame;
+  assert.equal(frame.max - frame.min, 10n ** 20n);
+  assert.equal(world.height, 2048);
+  assert.equal(frame.cellKey(15.9, 2047, 0.1), '49999999999999999999,2047,-50000000000000000000');
+  assert.equal(frame.cellKey(14, 2047, 0), '49999999999999999998,2047,-50000000000000000000');
+  assert.deepEqual(frame.toLocal(edge - 1n, -edge), { x: 15, z: 0 });
+  assert.equal(frame.toLocal(0, 0), null);
+  assert.equal(world.inBounds(15, 2047, 0), true);
+  assert.equal(world.inBounds(16, 2047, 0), false);
+  assert.equal(world.inBounds(15, 2047, -1), false);
+  assert.equal(world.inBounds(15, 2048, 0), false);
+  assert.equal(world.getBlock(15, 0, 0), BLOCK.STONE);
+  assert.equal(world.getBlock(16, 0, 0), BLOCK.AIR);
+  assert.throws(() => world.setOrigin({ x: edge, z: 0 }));
+  assert.throws(() => world.setOrigin({ x: Number(edge - 1024n), z: 0 }));
+});
+
+test('rebasing beyond double precision preserves each terrain, plant and tree voxel', () => {
+  const world = createTerrain('far survey', 'highlands', {
+    format: 2,
+    origin: { x: '49999999999999939008', z: '-49999999999999981600' },
+  });
+  const origin = world.frame.snapshot();
+  const before = world.getChunk(-4, 1);
+  const key = world.frame.chunkKey(-4, 1);
+  world.setOrigin({ x: BigInt(origin.x) - 64n, z: BigInt(origin.z) + 16n });
+  assert.equal(world.frame.chunkKey(0, 0), key);
+  const after = world.getChunk(0, 0);
+  assert.deepEqual(after.bands, before.bands);
+  for (let i = 0; i < CHUNK_SIZE ** 2 * (after.maxY + 2); i++) {
+    assert.equal(after.get(i), before.get(i));
+  }
+
+  // Moving by 2^40 blocks would silently repeat 32-bit lattice inputs.
+  const heights = () => [0, 70, 121, 809, 1905].map((x) => world.getColumn(x, -17).height);
+  const first = heights();
+  world.setOrigin({ x: world.frame.x - 2n ** 40n, z: world.frame.z });
+  assert.notDeepEqual(heights(), first);
+});
+
+test('raising sea level shifts the stream and ground while retaining sparse deep layers', () => {
+  const shallow = createTerrain('bedrock', 'mesa', { format: 2 });
+  const deep = createTerrain('bedrock', 'mesa', { format: 2, seaLevel: 1600 });
+  const delta = 1600 - shallow.seaLevel;
+  assert.equal(deep.getColumn(0, 0).height - shallow.getColumn(0, 0).height, delta);
+  assert.equal(deep.getBlock(0, 1600, 0), BLOCK.WATER);
+  assert.equal(deep.getBlock(0, 100, 0), BLOCK.STONE);
+  assert.equal(deep.getBlock(0, 1601, 0), BLOCK.AIR);
+  const chunk = deep.getChunk(0, 0);
+  assert.ok(chunk.minY > 1500);
+  assert.ok(chunk.bands.every(([low, high]) => high - low < 64));
+  assert.equal(chunk.length, undefined);
+});
+
+test('survey lakebed, water plane and low dry ground retain their own elevations', () => {
+  const survey = {
+    bounds: { minX: -64, minZ: -64, maxX: 64, maxZ: 64 },
+    spawn: { x: 0, z: 16, lookX: 0, lookZ: -1 },
+    seaLevel: 558,
+    sample(x, z) {
+      return z < 0
+        ? { height: 58, surface: BLOCK.GRAVEL, biome: 'Lake', waterLevel: 558 }
+        : { height: 510, surface: BLOCK.GRANITE, biome: 'Granite', waterLevel: -1 };
+    },
+  };
+  const world = createTerrain('basin', 'tahoe', { format: 2, survey });
+  const bed = world.getChunk(0, -1);
+  assert.deepEqual(bed.bands, [
+    [58, 58],
+    [558, 558],
+  ]);
+  assert.equal(world.getBlock(0, 559, -4), BLOCK.AIR);
+  assert.equal(world.getBlock(0, 558, -4), BLOCK.WATER);
+  assert.equal(world.getBlock(0, 59, -4), BLOCK.WATER);
+  assert.equal(world.getBlock(0, 58, -4), BLOCK.GRAVEL);
+  assert.equal(world.getBlock(0, 511, 4), BLOCK.AIR);
+  assert.equal(world.getSpawn().y, 511);
+  assert.ok(Math.abs(world.getColumn(65, 4).height - 510) <= 1);
+  world.setOrigin({ x: -32, z: 16 });
+  assert.equal(world.getBlock(32, 558, -20), BLOCK.WATER);
 });

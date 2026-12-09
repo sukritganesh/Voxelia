@@ -107,7 +107,8 @@ export function placementCells(x, y, z, id, yaw) {
   const rotation = (Math.round(yaw / (Math.PI / 2)) + 2 + 4) % 4;
   return objectCells(x, y, z, MATERIALS[id].fixture ? id + rotation : id);
 }
-export function inBounds({ x, y, z }) {
+export function inBounds({ x, y, z }, store) {
+  if (store?.contains) return store.contains(x, y, z);
   return x >= 0 && z >= 0 && y >= 0 && x < WORLD_SIZE && z < WORLD_SIZE && y < WORLD_HEIGHT;
 }
 

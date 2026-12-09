@@ -26,17 +26,15 @@ function footing(store, x, z, reference, drop = 1) {
     right = Math.floor(x + 0.37),
     back = Math.floor(z - 0.37),
     front = Math.floor(z + 0.37);
-  if (left < 0 || back < 0 || right >= WORLD_SIZE || front >= WORLD_SIZE) return null;
-  let lowest = WORLD_HEIGHT,
+  if (!withinMap(store, left + 0.5, back + 0.5) || !withinMap(store, right + 0.5, front + 0.5))
+    return null;
+  const height = store.terrain?.height ?? WORLD_HEIGHT;
+  let lowest = height,
     highest = -1;
   for (let cx = left; cx <= right; cx++)
     for (let cz = back; cz <= front; cz++) {
       let found = false;
-      for (
-        let y = Math.min(WORLD_HEIGHT - 1, reference + 1);
-        y >= Math.max(1, reference - drop);
-        y--
-      ) {
+      for (let y = Math.min(height - 1, reference + 1); y >= Math.max(1, reference - drop); y--) {
         const floor = store.at(cx, y - 1, cz);
         if (!MATERIALS[floor].solid) continue;
         const air = store.at(cx, y, cz);
@@ -98,7 +96,7 @@ function findSite(store, x, z, radius, observer, used = []) {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
         const px = cx + dx + 0.5,
           pz = cz + dz + 0.5;
-        if (px < 0.5 || pz < 0.5 || px > WORLD_SIZE - 0.5 || pz > WORLD_SIZE - 0.5) continue;
+        if (!withinMap(store, px, pz)) continue;
         if (used.some((a) => Math.hypot(a.x - px, a.z - pz) < 1.8)) continue;
         if (observer && Math.hypot(observer.x - px, observer.z - pz) < 2) continue;
         const height = store.terrain.getColumn(px, pz).height;
@@ -168,7 +166,10 @@ function serializeAnimal({ id, species, x, y, z, homeX, homeZ, yaw, coat }) {
   return { id, species, x, y, z, homeX, homeZ, yaw, coat };
 }
 
-function withinMap(x, z) {
+function withinMap(store, x, z) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  if (store.frame)
+    return store.frame.contains(x - 0.37, z - 0.37) && store.frame.contains(x + 0.37, z + 0.37);
   return (
     Number.isFinite(x) &&
     x >= 0.37 &&
@@ -179,17 +180,17 @@ function withinMap(x, z) {
   );
 }
 
-function restoreAnimal(seed, data, custom) {
+function restoreAnimal(store, seed, data, custom) {
   if (
     !data ||
     !SPECIES.includes(data.species) ||
     typeof data.id !== 'string' ||
     (custom ? !/^placed-[1-9][0-9]*$/.test(data.id) : data.id !== 'arrival-' + data.species) ||
-    !withinMap(data.x, data.z) ||
-    !withinMap(data.homeX, data.homeZ) ||
+    !withinMap(store, data.x, data.z) ||
+    !withinMap(store, data.homeX, data.homeZ) ||
     !Number.isInteger(data.y) ||
     data.y < 1 ||
-    data.y >= WORLD_HEIGHT ||
+    data.y >= (store.terrain?.height ?? WORLD_HEIGHT) ||
     !Number.isFinite(data.yaw)
   )
     return null;
@@ -209,25 +210,72 @@ export class Wildlife {
     this.animals = [];
     this.welcome = [];
     this.placed = new Map();
+    this.placedAreas = new Map();
+    this.dormant = { placed: [], welcome: [] };
     this.dismissed = new Set(
       Array.isArray(saved?.dismissed) ? saved.dismissed.filter((id) => typeof id === 'string') : [],
     );
     this.nextId = Number.isSafeInteger(saved?.nextId) && saved.nextId > 0 ? saved.nextId : 1;
-    if (Array.isArray(saved?.placed))
-      for (const item of saved.placed) {
-        const a = restoreAnimal(this.seed, item, true);
-        if (a) this.placed.set(a.id, a);
-      }
     this.center = '';
-    // Place the first group on dry, visible ground near the entry direction.
-    // Subsequent populations belong to seeded map cells, independent of visit order.
-    if (Array.isArray(saved?.welcome)) {
-      for (const item of saved.welcome) {
-        const a = restoreAnimal(this.seed, item, false);
-        if (a && !this.dismissed.has(a.id)) this.welcome.push(a);
+    const restore = (items, group) => {
+      for (const item of items ?? []) {
+        if (!item || this.dismissed.has(item.id)) continue;
+        let data = item;
+        const frame = store.frame;
+        if (frame && item.originX !== undefined && item.originZ !== undefined) {
+          let dx, dz;
+          try {
+            dx = BigInt(item.originX) - frame.x;
+            dz = BigInt(item.originZ) - frame.z;
+          } catch {
+            continue;
+          }
+          if (dx < -16384n || dx > 16384n || dz < -16384n || dz > 16384n) {
+            this.dormant[group].push(item);
+            continue;
+          }
+          data = {
+            ...item,
+            x: item.x + Number(dx),
+            z: item.z + Number(dz),
+            homeX: item.homeX + Number(dx),
+            homeZ: item.homeZ + Number(dz),
+          };
+        }
+        if (Math.abs(data.x - player.x) > 8192 || Math.abs(data.z - player.z) > 8192) {
+          this.dormant[group].push(item);
+          continue;
+        }
+        const a = restoreAnimal(store, this.seed, data, group === 'placed');
+        if (a && group === 'placed') this.keepPlaced(a);
+        else if (a) this.welcome.push(a);
       }
-    } else this.createWelcome(player);
+    };
+    if (Array.isArray(saved?.placed)) restore(saved.placed, 'placed');
+    if (Array.isArray(saved?.welcome)) restore(saved.welcome, 'welcome');
+    else this.createWelcome(player);
     this.update(0, player);
+  }
+
+  continueMotion(previous, dx, dz) {
+    const poses = new Map(previous.animals.map((a) => [a.id, a]));
+    for (const a of this.animals) {
+      const old = poses.get(a.id);
+      if (old)
+        Object.assign(a, old, {
+          x: old.x - dx,
+          z: old.z - dz,
+          homeX: old.homeX - dx,
+          homeZ: old.homeZ - dz,
+        });
+    }
+  }
+
+  keepPlaced(a) {
+    this.placed.set(a.id, a);
+    const key = Math.floor(a.homeX / CELL) + ',' + Math.floor(a.homeZ / CELL);
+    if (!this.placedAreas.has(key)) this.placedAreas.set(key, new Set());
+    this.placedAreas.get(key).add(a);
   }
 
   createWelcome(player) {
@@ -258,10 +306,19 @@ export class Wildlife {
   }
 
   snapshot() {
+    const frame = this.store.frame;
+    const record = (a) => {
+      const saved = serializeAnimal(a);
+      if (frame) {
+        saved.originX = String(frame.x);
+        saved.originZ = String(frame.z);
+      }
+      return saved;
+    };
     return {
       nextId: this.nextId,
-      placed: Array.from(this.placed.values(), serializeAnimal),
-      welcome: this.welcome.map(serializeAnimal),
+      placed: [...this.dormant.placed, ...Array.from(this.placed.values(), record)],
+      welcome: [...this.dormant.welcome, ...this.welcome.map(record)],
       dismissed: Array.from(this.dismissed),
     };
   }
@@ -270,7 +327,12 @@ export class Wildlife {
     if (!SPECIES.includes(species) || !cell || ![cell.x, cell.y, cell.z].every(Number.isInteger))
       return null;
     const site = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 };
-    if (!withinMap(site.x, site.z) || site.y < 1 || site.y >= WORLD_HEIGHT) return null;
+    if (
+      !withinMap(this.store, site.x, site.z) ||
+      site.y < 1 ||
+      site.y >= (this.store.terrain?.height ?? WORLD_HEIGHT)
+    )
+      return null;
     const idAt = this.store.at(cell.x, cell.y, cell.z);
     if (
       MATERIALS[idAt].solid ||
@@ -298,7 +360,7 @@ export class Wildlife {
     const rng = seeded(this.seed + '/' + id);
     const yaw = Math.atan2(player.x - site.x, site.z - player.z);
     const a = animal(id, site, species, rng, yaw);
-    this.placed.set(id, a);
+    this.keepPlaced(a);
     this.animals.push(a);
     return a;
   }
@@ -338,7 +400,12 @@ export class Wildlife {
     const index = this.animals.indexOf(a);
     if (index < 0) return false;
     this.animals.splice(index, 1);
-    if (!this.placed.delete(a.id)) {
+    if (this.placed.delete(a.id)) {
+      const key = Math.floor(a.homeX / CELL) + ',' + Math.floor(a.homeZ / CELL);
+      const area = this.placedAreas.get(key);
+      area.delete(a);
+      if (!area.size) this.placedAreas.delete(key);
+    } else {
       this.dismissed.add(a.id);
       const arrival = this.welcome.indexOf(a);
       if (arrival >= 0) this.welcome.splice(arrival, 1);
@@ -348,8 +415,14 @@ export class Wildlife {
   }
 
   populate(player) {
-    const cx = Math.floor(player.x / CELL),
-      cz = Math.floor(player.z / CELL),
+    const ox = this.store.frame?.x ?? 0n,
+      oz = this.store.frame?.z ?? 0n;
+    const cellSize = BigInt(CELL);
+    const phase = (n) => Number(((n % cellSize) + cellSize) % cellSize);
+    const px = phase(ox),
+      pz = phase(oz);
+    const cx = Math.floor((player.x + px) / CELL),
+      cz = Math.floor((player.z + pz) / CELL),
       key = `${cx},${cz}`;
     if (this.center === key) return;
     this.center = key;
@@ -358,15 +431,15 @@ export class Wildlife {
       for (let dx = -1; dx <= 1; dx++) {
         const rx = cx + dx,
           rz = cz + dz,
-          id = `${rx},${rz}`;
-        if (rx < 0 || rz < 0 || rx * CELL >= WORLD_SIZE || rz * CELL >= WORLD_SIZE) continue;
+          id = `${(ox - BigInt(px)) / cellSize + BigInt(rx)},${(oz - BigInt(pz)) / cellSize + BigInt(rz)}`;
+
         if (this.regions.has(id)) {
           nearby.set(id, this.regions.get(id));
           continue;
         }
         const rng = seeded(`${this.seed}/wildlife/${id}`);
-        const x = (rx + 0.15 + rng() * 0.7) * CELL,
-          z = (rz + 0.15 + rng() * 0.7) * CELL;
+        const x = (rx + 0.15 + rng() * 0.7) * CELL - px,
+          z = (rz + 0.15 + rng() * 0.7) * CELL - pz;
         const site =
           this.dismissed.has(id) ||
           this.welcome.some((a) => Math.hypot(a.homeX - x, a.homeZ - z) < 8)
@@ -433,7 +506,13 @@ export class Wildlife {
       a.stride += ((speed ? Math.sin(a.travel * 10) * 0.35 : 0) - a.stride) * Math.min(1, 16 * dt);
       this.animals.push(a);
     };
-    for (const a of this.placed.values()) step(a);
+    const cx = Math.floor(player.x / CELL),
+      cz = Math.floor(player.z / CELL);
+    for (let dz = -3; dz <= 3; dz++)
+      for (let dx = -3; dx <= 3; dx++) {
+        const residents = this.placedAreas.get(cx + dx + ',' + (cz + dz));
+        if (residents) for (const a of residents) step(a);
+      }
     for (const a of this.welcome) step(a);
     for (const a of this.regions.values()) step(a);
   }

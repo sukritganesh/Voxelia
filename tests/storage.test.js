@@ -31,3 +31,23 @@ test('air edits survive overwrites and concurrent writes remain isolated per wor
   assert.deepEqual((await store.loadSession('a')).edits, { '10,20,30': 0, '10,20,31': 9 });
   assert.deepEqual((await store.loadSession('b')).edits, { '10,20,30': 4 });
 });
+
+test('edit paging distinguishes neighbouring metres and signed regions at the world boundary', async () => {
+  const store = await openWorldStorage();
+  const edge = '49999999999999999999',
+    adjacent = '49999999999999999998';
+  const changes = [
+    [edge + ',2039,-513', 13],
+    [adjacent + ',2039,-513', 0],
+    ['0,20,0', 4],
+  ];
+  await store.saveEdits('atlas', changes);
+  assert.deepEqual(
+    await store.loadNearbyEdits('atlas', edge, '-512'),
+    Object.fromEntries(changes.slice(0, 2)),
+  );
+  assert.deepEqual(await store.loadNearbyEdits('atlas', 0, 0), { '0,20,0': 4 });
+  assert.deepEqual(await store.loadNearbyEdits('another-world', edge, '-512'), {});
+  await store.savePlayer('atlas', { originX: adjacent });
+  assert.equal((await store.loadPlayer('atlas')).originX, adjacent);
+});

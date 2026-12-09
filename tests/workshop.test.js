@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BLOCK, MATERIALS } from '../src/terrain.js';
+import { BLOCK, MATERIALS, WORLD_HEIGHT } from '../src/terrain.js';
 import { fixtureBoxes, placementCells, objectCells } from '../src/workshop.js';
 import { Game } from '../src/game.js';
 import { Charges } from '../src/tnt.js';
@@ -33,7 +33,7 @@ test('an occupied second cell and world edges block a fixture before either half
     false,
   );
   assert.equal(
-    placementCells(15, 255, 15, BLOCK.FURNACE, 0).every((c) => game.canPlace(c)),
+    placementCells(15, WORLD_HEIGHT - 1, 15, BLOCK.FURNACE, 0).every((c) => game.canPlace(c)),
     false,
   );
 });

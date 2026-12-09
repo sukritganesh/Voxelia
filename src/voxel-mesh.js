@@ -1,54 +1,93 @@
+import { floorDiv } from './world-coordinates.js';
 import { fixtureBoxes } from './workshop.js';
 import { BLOCK, MATERIALS, CHUNK_SIZE, WORLD_SIZE, WORLD_HEIGHT } from './terrain.js';
 import { FLUIDS, fluidInfo } from './fluid-catalog.js';
 
 const N = CHUNK_SIZE;
 const AREA = N * N;
-const LIMIT = WORLD_SIZE / N;
-const idForChunk = (cx, cz) => cx + cz * LIMIT;
 const address = (x, y, z) => (x & (N - 1)) + N * (z & (N - 1)) + AREA * y;
-const valid = (x, y, z) =>
-  x >= 0 && z >= 0 && y >= 0 && x < WORLD_SIZE && z < WORLD_SIZE && y < WORLD_HEIGHT;
+const chunkId = (cx, cz) => cx + ',' + cz;
 
-// Cache generated columns and apply saved edits on first access. Evicting a
-// column discards its working copy while retaining its edits for the next visit.
+// Keep only the nearby generated columns. Edits use exact absolute chunk keys
+// and a small integer within each chunk, including at the far edge of the world.
 export class BlockStore {
   constructor(terrain, edits = {}) {
     this.terrain = terrain;
-    this.edits = new Map();
+    this.frame = terrain.frame;
+    this.height = terrain.height ?? WORLD_HEIGHT;
     this.chunks = new Map();
-    for (const [key, id] of Object.entries(edits ?? {})) {
-      const coords = key.split(',').map(Number);
-      if (
-        coords.length === 3 &&
-        coords.every(Number.isInteger) &&
-        MATERIALS[id] &&
-        valid(...coords)
-      ) {
-        this.remember(...coords, id);
-      }
+    this.replaceEdits(edits);
+  }
+
+  contains(x, y, z) {
+    if (y < 0 || y >= this.height) return false;
+    return this.frame
+      ? this.frame.contains(x, z)
+      : x >= 0 && z >= 0 && x < WORLD_SIZE && z < WORLD_SIZE;
+  }
+
+  key(x, y, z) {
+    return this.frame?.cellKey(x, y, z) ?? [x, y, z].join(',');
+  }
+
+  replaceEdits(records, onChange) {
+    this.edits = new Map();
+    if (!onChange) this.chunks.clear();
+    const min = this.frame?.min ?? 0n,
+      max = this.frame?.max ?? BigInt(WORLD_SIZE);
+    for (const key in records) {
+      const id = records[key];
+      const match = /^(-?\d{1,21}),(\d{1,4}),(-?\d{1,21})$/.exec(key);
+      if (!match || !Number.isInteger(id) || !MATERIALS[id]) continue;
+      const x = BigInt(match[1]),
+        y = Number(match[2]),
+        z = BigInt(match[3]);
+      if (x < min || x >= max || z < min || z >= max || y >= this.height) continue;
+      const region = chunkId(floorDiv(x, 16n), floorDiv(z, 16n));
+      if (!this.edits.has(region)) this.edits.set(region, new Map());
+      this.edits.get(region).set(address(Number(x & 15n), y, Number(z & 15n)), id);
+    }
+    // When walking into an adjacent save region most loaded data overlaps.
+    // Retain its meshes and notify the renderer only of actual block changes.
+    for (const chunk of this.chunks.values()) {
+      const key = this.frame?.chunkKey(chunk.cx, chunk.cz) ?? chunkId(chunk.cx, chunk.cz);
+      const next = this.edits.get(key);
+      const previous = chunk.changes;
+      if (!next && !previous) continue;
+      chunk.changes = next;
+      chunk.maxY = chunk.base.maxY ?? this.height - 1;
+      const changed = (index) =>
+        onChange(
+          chunk.cx * N + (index & 15),
+          Math.floor(index / AREA),
+          chunk.cz * N + ((index >> 4) & 15),
+        );
+      if (next)
+        for (const [idx, id] of next) {
+          chunk.maxY = Math.max(chunk.maxY, Math.floor(idx / AREA));
+          if (previous?.get(idx) !== id) changed(idx);
+        }
+      if (previous) for (const idx of previous.keys()) if (!next?.has(idx)) changed(idx);
     }
   }
 
   remember(x, y, z, id) {
-    const key = idForChunk(Math.floor(x / N), Math.floor(z / N));
-    if (!this.edits.has(key)) this.edits.set(key, new Map());
-    this.edits.get(key).set(address(x, y, z), id);
-    const chunk = this.chunks.get(key);
+    if (!this.contains(x, y, z)) return;
+    const cx = Math.floor(x / N),
+      cz = Math.floor(z / N);
+    const key = this.frame?.chunkKey(cx, cz) ?? chunkId(cx, cz);
+    let changes = this.edits.get(key);
+    if (!changes) this.edits.set(key, (changes = new Map()));
+    changes.set(address(x, y, z), id);
+    const chunk = this.chunks.get(chunkId(cx, cz));
     if (chunk) {
-      if (!chunk.owned) {
-        chunk.data = chunk.data.slice();
-        chunk.owned = true;
-      }
-      chunk.data[address(x, y, z)] = id;
-      if (id) chunk.maxY = Math.max(chunk.maxY, y);
+      chunk.changes = changes;
+      chunk.maxY = Math.max(chunk.maxY, y);
     }
   }
 
-  // Iterate the edits present at activation, even if the simulation adds more
-  // entries to this chunk between calls to the iterator.
   *editedCells(cx, cz) {
-    const edits = this.edits.get(idForChunk(cx, cz));
+    const edits = this.edits.get(this.frame?.chunkKey(cx, cz) ?? chunkId(cx, cz));
     if (!edits) return;
     let remaining = edits.size;
     for (const index of edits.keys()) {
@@ -58,27 +97,33 @@ export class BlockStore {
   }
 
   chunk(cx, cz) {
-    if (cx < 0 || cz < 0 || cx >= LIMIT || cz >= LIMIT) return null;
-    const key = idForChunk(cx, cz);
+    if (!this.contains(cx * N, 0, cz * N)) return null;
+    const key = chunkId(cx, cz);
     let chunk = this.chunks.get(key);
     if (chunk) return chunk;
     const base = this.terrain.getChunk(cx, cz);
-    const changes = this.edits.get(key);
-    const data = changes ? base.slice() : base;
-    let maxY = base.maxY ?? WORLD_HEIGHT - 1;
+    const changes = this.edits.get(this.frame?.chunkKey(cx, cz) ?? key);
+    let maxY = base.maxY ?? this.height - 1;
     if (changes)
-      for (const [index, id] of changes) {
-        data[index] = id;
-        if (id) maxY = Math.max(maxY, Math.floor(index / AREA));
-      }
-    chunk = { data, maxY, cx, cz, owned: !!changes };
+      for (const index of changes.keys()) maxY = Math.max(maxY, Math.floor(index / AREA));
+    const read = base.get ? (index) => base.get(index) : (index) => base[index] ?? BLOCK.AIR;
+    chunk = {
+      base,
+      changes,
+      maxY,
+      cx,
+      cz,
+      at(index) {
+        return this.changes?.get(index) ?? read(index);
+      },
+    };
     this.chunks.set(key, chunk);
     return chunk;
   }
 
   at(x, y, z) {
-    if (!valid(x, y, z)) return BLOCK.AIR;
-    return this.chunk(Math.floor(x / N), Math.floor(z / N)).data[address(x, y, z)];
+    if (y < 0 || y >= this.height) return BLOCK.AIR;
+    return this.chunk(Math.floor(x / N), Math.floor(z / N))?.at(address(x, y, z)) ?? BLOCK.AIR;
   }
 
   trim(cx, cz, radius) {
@@ -225,76 +270,103 @@ function appendFluid(output, halo, cell, x, y, z, fluid, shades) {
 
 export function buildMesh(store, cx, cz) {
   const core = store.chunk(cx, cz);
-  const maxY = core.maxY;
-  // A one-block halo makes seam tests and per-vertex ambient occlusion cheap.
-  const halo = new Uint8Array((maxY + 3) * LAYER);
+  if (!core || core.maxY < 0) return new Float32Array();
+  const sections = new Set();
+  const neighbors = [];
+  const include = (lo, hi) => {
+    for (let section = Math.max(0, lo) >> 4; section <= Math.min(core.maxY, hi) >> 4; section++)
+      sections.add(section);
+  };
   for (let dz = -1; dz <= 1; dz++)
     for (let dx = -1; dx <= 1; dx++) {
-      const neighbor = store.chunk(cx + dx, cz + dz);
-      if (!neighbor) continue;
-      const loX = dx < 0 ? -1 : dx > 0 ? N : 0;
-      const hiX = dx === 0 ? N - 1 : loX;
-      const loZ = dz < 0 ? -1 : dz > 0 ? N : 0;
-      const hiZ = dz === 0 ? N - 1 : loZ;
-      const height = Math.min(maxY + 1, neighbor.maxY);
-      for (let y = 0; y <= height; y++)
-        for (let z = loZ; z <= hiZ; z++) {
-          let dst = (y + 1) * LAYER + (z + 1) * PAD + loX + 1;
-          let src = address(loX, y, z);
-          for (let x = loX; x <= hiX; x++) halo[dst++] = neighbor.data[src++];
+      const chunk = store.chunk(cx + dx, cz + dz);
+      if (!chunk) continue;
+      neighbors.push({ chunk, dx, dz });
+      for (const [lo, hi] of chunk.base.bands ?? [
+        [chunk.base.minY ?? 0, chunk.base.maxY ?? chunk.maxY],
+      ]) {
+        include(lo - 1, hi + 1);
+      }
+      // A higher column can expose a vertical face against a lower neighbor.
+      if (core.base.minY != null && chunk.base.minY != null)
+        include(chunk.base.minY - 1, core.base.minY);
+      if (chunk.changes)
+        for (const index of chunk.changes.keys()) {
+          const y = Math.floor(index / AREA);
+          include(y - 1, y + 1);
         }
     }
   const output = [];
   const shades = [1, 1, 1, 1];
-  for (let y = 0; y <= maxY; y++)
-    for (let z = 0; z < N; z++) {
-      let cell = (y + 1) * LAYER + (z + 1) * PAD + 1;
-      for (let x = 0; x < N; x++, cell++) {
-        const id = halo[cell];
-        if (id === BLOCK.AIR) continue;
-        if (MATERIALS[id].fixture) {
-          shades.fill(1);
-          for (const { material, lo, hi } of fixtureBoxes(id)) {
-            for (let face = 0; face < 6; face++) {
-              const corners = FACES[face][1].map((p) => p.map((n, i) => (n ? hi[i] : lo[i])));
-              // Keep a consistent texel size on chair legs, flues, and narrow rails.
-              const uv = corners.map((p) => [
-                face < 2 ? p[2] : p[0],
-                face === 2 || face === 3 ? p[2] : p[1],
-              ]);
-              appendQuad(output, corners, x, y, z, face, material, shades, uv);
+  // Only the surface, structures, and modified sections can contain visible
+  // faces. Retain seven lower halo layers for water-depth shading at seams.
+  const halo = new Uint8Array((N + 8) * LAYER);
+  for (const section of sections) {
+    const bottom = section * N,
+      top = Math.min(core.maxY, bottom + N - 1);
+    halo.fill(0);
+    for (const { chunk, dx, dz } of neighbors) {
+      const loX = dx < 0 ? -1 : dx > 0 ? N : 0,
+        hiX = dx === 0 ? N - 1 : loX;
+      const loZ = dz < 0 ? -1 : dz > 0 ? N : 0,
+        hiZ = dz === 0 ? N - 1 : loZ;
+      for (let y = Math.max(0, bottom - 7); y <= Math.min(top + 1, chunk.maxY); y++)
+        for (let z = loZ; z <= hiZ; z++) {
+          let dst = (y - bottom + 7) * LAYER + (z + 1) * PAD + loX + 1;
+          let src = address(loX, y, z);
+          for (let x = loX; x <= hiX; x++) halo[dst++] = chunk.at(src++);
+        }
+    }
+    for (let y = bottom; y <= top; y++)
+      for (let z = 0; z < N; z++) {
+        let cell = (y - bottom + 7) * LAYER + (z + 1) * PAD + 1;
+        for (let x = 0; x < N; x++, cell++) {
+          const id = halo[cell];
+          if (id === BLOCK.AIR) continue;
+          if (MATERIALS[id].fixture) {
+            shades.fill(1);
+            for (const { material, lo, hi } of fixtureBoxes(id)) {
+              for (let face = 0; face < 6; face++) {
+                const corners = FACES[face][1].map((p) => p.map((n, i) => (n ? hi[i] : lo[i])));
+                // Keep a consistent texel size on chair legs, flues, and narrow rails.
+                const uv = corners.map((p) => [
+                  face < 2 ? p[2] : p[0],
+                  face === 2 || face === 3 ? p[2] : p[1],
+                ]);
+                appendQuad(output, corners, x, y, z, face, material, shades, uv);
+              }
             }
+            continue;
           }
-          continue;
-        }
-        if (plants.has(id)) {
-          shades.fill(1);
-          for (const quad of PLANT_QUADS) appendQuad(output, quad, x, y, z, 6, id, shades);
-          continue;
-        }
-        const fluid = fluidInfo(id);
-        if (fluid) {
-          appendFluid(output, halo, cell, x, y, z, fluid, shades);
-          continue;
-        }
-        for (let f = 0; f < 6; f++) {
-          if (f === 3 && y === 0) continue;
-          const other = cell + NORMAL_OFFSETS[f],
-            adjacent = halo[other];
-          if (occludes[adjacent] || adjacent === id) continue;
-          const corners = FACES[f][1],
-            [a, b] = AXES[f];
-          for (let i = 0; i < 4; i++) {
-            const da = corners[i][a] ? STEP[a] : -STEP[a];
-            const db = corners[i][b] ? STEP[b] : -STEP[b];
-            const sideA = +occludes[halo[other + da]],
-              sideB = +occludes[halo[other + db]];
-            const corner = +occludes[halo[other + da + db]];
-            shades[i] = AO[sideA && sideB ? 3 : sideA + sideB + corner] ?? 1;
+          if (plants.has(id)) {
+            shades.fill(1);
+            for (const quad of PLANT_QUADS) appendQuad(output, quad, x, y, z, 6, id, shades);
+            continue;
           }
-          appendQuad(output, corners, x, y, z, f, id, shades);
+          const fluid = fluidInfo(id);
+          if (fluid) {
+            appendFluid(output, halo, cell, x, y, z, fluid, shades);
+            continue;
+          }
+          for (let f = 0; f < 6; f++) {
+            if (f === 3 && y === 0) continue;
+            const other = cell + NORMAL_OFFSETS[f],
+              adjacent = halo[other];
+            if (occludes[adjacent] || adjacent === id) continue;
+            const corners = FACES[f][1],
+              [a, b] = AXES[f];
+            for (let i = 0; i < 4; i++) {
+              const da = corners[i][a] ? STEP[a] : -STEP[a];
+              const db = corners[i][b] ? STEP[b] : -STEP[b];
+              const sideA = +occludes[halo[other + da]],
+                sideB = +occludes[halo[other + db]];
+              const corner = +occludes[halo[other + da + db]];
+              shades[i] = AO[sideA && sideB ? 3 : sideA + sideB + corner] ?? 1;
+            }
+            appendQuad(output, corners, x, y, z, f, id, shades);
+          }
         }
       }
-    }
+  }
   return new Float32Array(output);
 }
