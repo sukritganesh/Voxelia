@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+
+// Read one ground pixel while a block behind it intercepts only its sun ray.
+// This catches both silent shader fallback and stale lighting after a block edit.
+export async function verifyLighting(page) {
+  const result = await page.evaluate(async () => {
+    const { VoxelRenderer } = await import('/src/voxel-renderer.js');
+    const { viewBasis } = await import('/src/camera.js');
+    const { BlockStore } = await import('/src/voxel-mesh.js');
+    const { BLOCK, CHUNK_SIZE, WORLD_HEIGHT } = await import('/src/terrain.js');
+    const layer = CHUNK_SIZE * CHUNK_SIZE;
+    const floor = new Uint8Array(layer * WORLD_HEIGHT);
+    floor.fill(BLOCK.STONE, 63 * layer, 64 * layer);
+    floor.maxY = 63;
+    const store = new BlockStore({
+      getChunk: () => floor,
+      getColumn: () => ({ height: 63, surface: BLOCK.STONE }),
+    });
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'position:fixed;width:480px;height:300px;left:-600px;top:0';
+    document.body.append(canvas);
+    const gl = canvas.getContext('webgl');
+    const eye = [2000.5, 70, 2004.2],
+      basis = viewBasis(0, -Math.atan2(6, 3.7));
+    function centerPixel() {
+      const pixel = new Uint8Array(4);
+      gl.readPixels(canvas.width >> 1, canvas.height >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return Array.from(pixel);
+    }
+    let renderer;
+    function sampleGround() {
+      renderer.draw(eye, basis, null, 0, false);
+      return centerPixel();
+    }
+    // A small red triangle near the far map edge disappears if vertex positions
+    // are rounded to half precision before subtracting the camera coordinates.
+    function fallbackScene() {
+      renderer = new VoxelRenderer(canvas, store, 'high');
+      const [x, y, z] = [3750.375, 70.25, 3754.25];
+      const actor = new Float32Array([
+        x - 0.2,
+        y - 0.2,
+        z - 2,
+        1,
+        0,
+        0,
+        x + 0.2,
+        y - 0.2,
+        z - 2,
+        1,
+        0,
+        0,
+        x,
+        y + 0.2,
+        z - 2,
+        1,
+        0,
+        0,
+      ]);
+      renderer.draw([x, y, z], viewBasis(0, 0), null, 0, false, actor);
+      return { quality: renderer.quality, pixel: centerPixel(), error: gl.getError() };
+    }
+    try {
+      renderer = new VoxelRenderer(canvas, store);
+      const profiles = ['performance', 'balanced', 'high'].map((tier) => renderer.setQuality(tier));
+      const before = sampleGround();
+      store.remember(1998, 66, 1997, BLOCK.STONE);
+      renderer.invalidate(1998, 1997);
+      const shadow = sampleGround();
+      store.remember(1998, 66, 1997, BLOCK.AIR);
+      renderer.invalidate(1998, 1997);
+      const after = sampleGround();
+      const error = gl.getError();
+      renderer.dispose();
+      renderer = null;
+      const precision = gl.getShaderPrecisionFormat.bind(gl);
+      gl.getShaderPrecisionFormat = (stage, kind) =>
+        stage === gl.FRAGMENT_SHADER && kind === gl.HIGH_FLOAT
+          ? { precision: 0 }
+          : precision(stage, kind);
+      const limited = fallbackScene();
+      renderer.dispose();
+      renderer = null;
+      gl.getShaderPrecisionFormat = precision;
+      let rejectedTexture = null;
+      let pendingError = gl.NO_ERROR;
+      const getError = gl.getError.bind(gl);
+      gl.texImage2D = () => {
+        rejectedTexture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+        pendingError = gl.OUT_OF_MEMORY;
+      };
+      gl.getError = () => {
+        const error = pendingError || getError();
+        pendingError = gl.NO_ERROR;
+        return error;
+      };
+      const memory = fallbackScene();
+      return {
+        profiles,
+        before,
+        shadow,
+        after,
+        error,
+        limited,
+        memory,
+        released: !!rejectedTexture && !gl.isTexture(rejectedTexture),
+      };
+    } finally {
+      renderer?.dispose();
+      canvas.remove();
+    }
+  });
+  assert.deepEqual(result.profiles, ['performance', 'balanced', 'high']);
+  assert.equal(result.error, 0, 'WebGL error while drawing traced shadows');
+  assert.ok(result.before[0] - result.shadow[0] > 12, 'The block must cast a visible shadow');
+  assert.deepEqual(result.after, result.before, 'Removing the block must restore the lit pixel');
+  for (const fallback of [result.limited, result.memory]) {
+    assert.equal(fallback.quality, 'balanced');
+    assert.equal(fallback.error, 0);
+    assert.deepEqual(fallback.pixel, [255, 0, 0, 255], 'Sub-meter geometry must retain its shape');
+  }
+  assert.ok(result.released, 'Release the texture when the driver rejects its storage');
+}

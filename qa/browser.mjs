@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { verifySandbox } from './sandbox.mjs';
 
 const browser = await chromium.launch({
   headless: true,
@@ -83,9 +84,15 @@ try {
   }
   await page.keyboard.up('ArrowDown');
 
+  await page.keyboard.press('e');
+  const palette = page.getByRole('dialog', { name: 'Material palette' });
+  await palette.waitFor();
+  await page.keyboard.press('4');
+  await palette.getByRole('button', { name: 'Equip Copper plate', exact: true }).press('Enter');
+  await palette.waitFor({ state: 'hidden' });
   const pillar = [
     ['2', 'Stone', 3],
-    ['4', 'Planks', 12],
+    ['4', 'Copper plate', 27],
     ['8', 'Brick', 13],
   ];
   for (const [key, name] of pillar) {
@@ -116,7 +123,7 @@ try {
   await waitForTarget('Brick');
   assert.deepEqual(await edits(), built);
   await pressMouse('left');
-  await waitForTarget('Planks');
+  await waitForTarget('Copper plate');
 
   const remaining = { ...built, [cells[2].join(',')]: 0 };
   assert.deepEqual(await edits(), remaining);
@@ -127,11 +134,13 @@ try {
   store = await openStore();
   assert.deepEqual(await edits(), remaining);
   await launch();
-  await waitForTarget('Planks');
+  await waitForTarget('Copper plate');
   assert.deepEqual(errors, [], 'Browser reported errors');
   console.log(
     `Passed: created world, placed three-block pillar at ${x},${y},${z}, reopened, removed cap, and reloaded.`,
   );
+  await context.close();
+  await verifySandbox(browser);
 } finally {
   await browser.close();
 }

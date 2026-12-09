@@ -1,0 +1,184 @@
+dialog:has(.material-picker) {
+  width: min(686px, calc(100vw - 24px));
+}
+dialog[open]:has(.material-picker),
+dialog:has(.material-picker) #dialog-content,
+.material-picker {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+dialog:has(.material-picker) .modal-head,
+.palette-header,
+.palette-filters,
+.palette-footer {
+  flex: none;
+}
+.palette-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#dialog-content .palette-header h2 {
+  margin: 0;
+}
+.palette-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  background: #181a17;
+  border: 1px solid var(--line);
+  padding: 7px 10px;
+  border-radius: 4px;
+}
+.palette-search:focus-within {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+.palette-search input {
+  width: 17ch;
+  min-width: 0;
+  font: 13px var(--sans);
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  outline: 0;
+}
+.palette-search input::placeholder {
+  color: var(--muted);
+}
+.palette-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 16px 0 12px;
+}
+.palette-filters button {
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 5px 9px;
+  font: 500 12px var(--sans);
+}
+.palette-filters button[aria-pressed='true'] {
+  border-color: #856d37;
+  background: #373124;
+  color: var(--amber);
+}
+.palette-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-content: start;
+  gap: 6px;
+  min-height: 84px;
+  max-height: min(49dvh, 405px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+  margin: -3px;
+  scrollbar-width: thin;
+  scrollbar-color: #585d50 #1b1e1a;
+}
+.palette-card,
+.palette-slot {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+  background: #20231e;
+}
+.palette-card:hover,
+.palette-slot:hover,
+.palette-filters button:hover {
+  background: #30342b;
+}
+.palette-card {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  height: 75px;
+  padding: 4px;
+  text-align: center;
+  font: 500 13px var(--sans);
+  line-height: 1.05;
+}
+.palette-card:focus-visible {
+  outline-offset: -3px;
+}
+.palette-card .block-icon {
+  width: 35px;
+  height: 35px;
+}
+.palette-card[aria-pressed='true'],
+.palette-slot[aria-pressed='true'] {
+  border-color: var(--amber);
+  background: #333025;
+  color: var(--amber);
+}
+.palette-empty {
+  grid-column: 1 / -1;
+  padding: 14px 0;
+  color: var(--muted);
+}
+.palette-footer {
+  border-top: 1px solid var(--line);
+  margin-top: 15px;
+  padding-top: 13px;
+}
+.palette-footer .field-title {
+  margin-bottom: 7px;
+}
+.palette-slots {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 4px;
+}
+.palette-slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 45px;
+  padding: 0;
+}
+.palette-slot .block-icon {
+  width: 29px;
+  height: 29px;
+}
+.palette-slot small {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font: 9px var(--mono);
+}
+.palette-instruction {
+  margin: 7px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+@media (max-width: 545px) {
+  dialog:has(.material-picker) #dialog-content {
+    padding: 16px;
+  }
+  .palette-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .palette-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .palette-filters {
+    margin-top: 10px;
+  }
+  .palette-filters button {
+    padding: 4px 7px;
+  }
+  .palette-slot .block-icon {
+    width: 22px;
+    height: 22px;
+  }
+  .palette-slot {
+    height: 36px;
+  }
+}

@@ -11,11 +11,15 @@ keyboard, and mouse. All game files are included and work offline.
 
 Choose a starter world or select Create world. Use W, A, S, D to move, the
 mouse to look, Space to jump, and F to fly. Left-click to break a block and
-right-click to place one. Select materials with 1–9 or the mouse wheel.
-Press Esc for the pause menu and Field guide.
+right-click to place one. Use 1–9 or the mouse wheel to select a hotbar slot.
+Press E to equip a material, or V to switch to the third-person surveyor.
+Hold Space while swimming into a one-block bank to climb out.
+Press Esc for the pause menu, Settings, and Field guide. In Settings you can
+change graphics quality or toggle the FPS counter. High enables ray-traced
+sunlight on supported devices. Performance reduces resolution and view distance.
 
-Your world edits and position are saved in your browser profile. Use the same
-browser and local address each time to keep playing your saved worlds.
+Your world edits, position, camera mode, and hotbar are saved in your browser
+profile. Use the same browser and local address to continue a saved world.
 
 Other launcher options
 
