@@ -117,7 +117,12 @@ export class FluidSimulation {
           this.restoring.delete(key);
           break;
         }
-        this.changed(...next.value);
+        const cell = next.value;
+        this.changed(...cell);
+        if (this.store.fires) {
+          const id = this.store.at(...cell);
+          if (fluidInfo(id)?.kind === 'lava') this.store.fires.changed(...cell, id);
+        }
         remaining--;
       }
       if (!remaining) break;

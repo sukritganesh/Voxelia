@@ -248,3 +248,134 @@ test('natural wildlife stays off the airport footprint while manually placed ani
   const migrated = new Wildlife(store, 'verge', player, old);
   assert.ok(migrated.welcome.length === 3 && migrated.welcome.every((a) => a.x + 0.37 < boundary));
 });
+
+function paddock(store = meadow()) {
+  const rider = { ...player };
+  const world = new Wildlife(store, 'animal paddock', rider, { welcome: [], placed: [] });
+  world.regions.clear();
+  world.animals = [];
+  return { world, rider };
+}
+
+test('full-size wildlife has distinct coats and gaits, and giraffe heads can be picked above the player', () => {
+  const { world, rider } = paddock();
+  const mesh = new ActorMesh();
+  const heights = new Map();
+  for (const [index, species] of ['pig', 'cow', 'giraffe', 'gorilla', 'horse'].entries()) {
+    const a = world.spawn(species, { x: 106 + index * 3, y: 11, z: 101 }, rider);
+    assert.ok(a, species);
+    a.yaw = a.heading = 0;
+    const verts = mesh.build([a], null, 0.02, [a.x + 4, 16, a.z - 4]);
+    let max = 0;
+    for (let i = 1; i < verts.length; i += 6) max = Math.max(max, verts[i] - a.y);
+    heights.set(species, max);
+    if (species === 'giraffe') {
+      const eye = [a.x, a.y + 4, a.z - 4];
+      assert.equal(world.pick(eye, { eye, basis: { forward: [0, 0, 1] } }), a);
+    }
+  }
+  assert.ok(heights.get('giraffe') > 4 && heights.get('horse') > 1.9);
+  assert.ok(heights.get('cow') > 1.5 && heights.get('gorilla') > 1.35 && heights.get('pig') < 1);
+  const restored = new Wildlife(meadow(), 'animal paddock', rider, world.snapshot());
+  assert.deepEqual([...restored.placed.keys()], [...world.placed.keys()]);
+});
+
+test('animals jump onto a one-block ledge and animate their legs before clearing the lip', () => {
+  const store = meadow();
+  store.at = (x, y) => (y < (x >= 104 ? 12 : 11) ? BLOCK.STONE : BLOCK.AIR);
+  const { world, rider } = paddock(store);
+  const pig = world.spawn('pig', { x: 102, y: 11, z: 103 }, rider);
+  Object.assign(pig, { yaw: Math.PI / 2, heading: Math.PI / 2, walk: true, timer: 20 });
+  let airborne = false;
+  for (let i = 0; i < 150; i++) {
+    world.update(0.025, rider);
+    if (pig.y > 11.2 && pig.y < 12 && pig.tuck > 0.1) airborne = true;
+  }
+  assert.ok(airborne);
+  assert.ok(pig.x > 104 && pig.y === 12);
+  pig.yaw = pig.heading = -Math.PI / 2;
+  for (let i = 0; i < 170; i++) world.update(0.025, rider);
+  assert.equal(pig.y, 11);
+  assert.equal(pig.hop, null);
+});
+
+test('a player can push animals in open space and a solid wall stops the push', () => {
+  const store = meadow();
+  store.at = (x, y) => (y <= 10 || x >= 105 ? BLOCK.STONE : BLOCK.AIR);
+  const { world, rider } = paddock(store);
+  const a = world.spawn('cat', { x: 103, y: 11, z: 100 }, rider);
+  const p = { ...rider, x: a.x - 0.68 };
+  const start = a.x;
+  for (let i = 0; i < 90; i++) {
+    const next = { ...p, x: p.x + 0.05 };
+    if (world.blocksPlayer(next)) world.pushPlayerStep(next, 'x', 0.05);
+    if (!world.blocksPlayer(next)) p.x = next.x;
+  }
+  assert.ok(a.x > start + 0.8 && a.x < 104.64);
+  assert.ok(a.x - p.x >= 0.66 - 1e-7);
+  Object.assign(a, { yaw: -Math.PI / 2, heading: -Math.PI / 2, walk: true, timer: 5 });
+  for (let i = 0; i < 35; i++) {
+    world.update(0.025, p);
+    assert.equal(world.blocksPlayer(p), false);
+  }
+});
+
+test('horse controls, rider clearance, mount persistence and safe dismount work across a paddock', () => {
+  const { world, rider } = paddock();
+  const a = world.spawn('horse', { x: 102, y: 11, z: 100 }, rider);
+  a.yaw = a.heading = Math.PI / 2;
+  const far = { ...rider, x: a.x - 3.01 };
+  assert.equal(world.canMount(a, far), false);
+  assert.equal(world.mount(a, far), false);
+  assert.equal(world.canMount(a, rider), true);
+  assert.equal(world.mount(a, rider), true);
+  assert.equal(world.canMount(a, rider), false);
+  assert.equal(world.dismiss(a), false);
+  const start = a.x,
+    keys = new Set(['KeyW', 'ShiftLeft', 'Space']);
+  let apex = rider.y;
+  for (let i = 0; i < 310; i++) {
+    world.ride(0.01, rider, keys);
+    apex = Math.max(apex, rider.y);
+  }
+  assert.ok(a.x > start + 15);
+  assert.equal(rider.x, a.x);
+  assert.ok(apex > a.groundY + 1.9);
+  assert.equal(a.groundY, 11);
+  const restored = new Wildlife(meadow(), 'animal paddock', rider, world.snapshot());
+  assert.equal(restored.ridden?.id, a.id);
+  assert.equal(restored.dismount(rider), true);
+  assert.equal(restored.ridden, null);
+  assert.equal(restored.blocksPlayer(rider), false);
+  assert.equal(rider.y, 11);
+  const cave = meadow();
+  cave.at = (_, y) => (y <= 10 || y === 13 ? BLOCK.STONE : BLOCK.AIR);
+  const low = paddock(cave);
+  assert.equal(low.world.spawn('horse', { x: 102, y: 11, z: 100 }, low.rider), null);
+});
+
+test('a nearby impulse moves loose animals without moving distant animals', () => {
+  const { world, rider } = paddock();
+  const near = world.spawn('pig', { x: 103, y: 11, z: 100 }, rider);
+  const far = world.spawn('cow', { x: 111, y: 11, z: 100 }, rider);
+  const before = near.x;
+  world.scatter(near.x - 1, 11.5, near.z, 5, 8);
+  assert.ok(near.kickX > 0);
+  assert.equal(far.kickX, 0);
+  for (let i = 0; i < 12; i++) world.update(0.03, rider);
+  assert.ok(near.x > before + 0.5);
+});
+
+test('a cornered wanderer turns toward the single one-block exit of a crevice', () => {
+  const store = meadow();
+  store.at = (x, y, z) => {
+    const inPit = x === 102 && z === 103;
+    const atExit = z === 103 && x >= 103;
+    return y < (inPit ? 11 : atExit ? 12 : 14) ? BLOCK.STONE : BLOCK.AIR;
+  };
+  const { world, rider } = paddock(store);
+  const cat = world.spawn('cat', { x: 102, y: 11, z: 103 }, rider);
+  Object.assign(cat, { yaw: Math.PI, heading: Math.PI, walk: true, timer: 4 });
+  for (let i = 0; i < 660 && cat.x < 103.6; i++) world.update(1 / 30, rider);
+  assert.ok(cat.x >= 103.6 && cat.groundY === 12);
+});

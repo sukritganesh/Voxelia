@@ -85,6 +85,7 @@ export function loadTahoeSurvey(fetcher = fetch) {
         sample,
         airport,
         seaLevel: TAHOE_SEA_LEVEL,
+        datum: TAHOE_DATUM,
         spawn: TAHOE_LANDMARKS[0],
         bounds: TAHOE_BOUNDS,
       };

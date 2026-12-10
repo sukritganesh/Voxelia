@@ -17,11 +17,16 @@ function model() {
   return { parts, joint };
 }
 
-function legs(m, { spread, front, rear, thigh, foot, width, height, paws = 2 }) {
+function legs(m, { spread, front, rear, thigh, foot, width, height, paws = 2, pacing = false }) {
   for (const side of [-1, 1]) {
     for (const [index, z] of [front, rear].entries()) {
       const x = spread * side;
-      const limb = m.joint(side === (index ? 1 : -1) ? 'strideL' : 'strideR', x, height, z);
+      const limb = m.joint(
+        side === (index && !pacing ? 1 : -1) ? 'strideL' : 'strideR',
+        x,
+        height,
+        z,
+      );
       limb(x - width / 2, paws, z - width / 2, width, height - paws + 1, width, thigh);
       limb(x - width / 2 - 0.1, 0, z - width / 2 - 0.65, width + 0.2, paws, width + 0.7, foot);
     }
@@ -133,6 +138,184 @@ function sheep(wool, fleece, skin, hoof) {
   return m.parts;
 }
 
+function longTail(m, hip, length, coat, tuft) {
+  const tail = m.joint('tail', 0, hip, length);
+  tail(-1.4, hip - 10, length, 2.8, 12, 3.4, coat);
+  tail(-1.8, hip - 17, length + 0.5, 3.6, 8, 3.2, tuft);
+}
+
+function eyes(head, width, y, z, size = 1.6) {
+  for (const side of [-1, 1]) head(side * width - size / 2, y, z, size, size, 2.1, 0x241f1c);
+}
+
+function giraffe(coat, patch, pale) {
+  const m = model(),
+    body = m.joint('body');
+  body(-11, 49, -24, 22, 27, 50, coat);
+  body(-9, 47, -16, 18, 6, 36, pale);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      const x = side < 0 ? -11.2 : 10.8;
+      body(x, 53 + (i % 2) * 4, -21 + 9 * i, 0.4, 8, 6.5, patch);
+      body(x, 66 - (i % 2) * 2, -18 + 9 * i, 0.4, 6.5, 6, patch);
+    }
+  }
+  legs(m, {
+    spread: 7.5,
+    front: -17,
+    rear: 19,
+    width: 5,
+    height: 52,
+    pacing: true,
+    paws: 4,
+    thigh: coat,
+    foot: 0x544232,
+  });
+  const head = m.joint('head', 0, 70, -16);
+  // The stepped neck carries its mane, spots, face and ossicones on one joint.
+  for (let i = 0; i < 5; i++) {
+    head(-5 + i * 0.3, 68 + i * 11, -26 - i * 2.8, 10 - i * 0.6, 15, 13, coat);
+    head(-2, 70 + i * 11, -13.8 - i * 2.8, 4, 13, 2.4, patch);
+    for (const side of [-1, 1])
+      head(side * (5 - i * 0.3) - 0.2, 75 + i * 11, -24 - i * 2.8, 0.4, 6.2, 7, patch);
+  }
+  head(-5.6, 122, -44, 11.2, 12, 14, coat);
+  head(-4.5, 121, -52.5, 9, 6, 12, pale);
+  for (const side of [-1, 1]) {
+    head(side * 3 - 1.15, 133, -35, 2.3, 5, 2.8, coat);
+    head(side * 3 - 1.75, 137, -35.5, 3.5, 2.4, 3.8, patch);
+    head(side * 7.4 - 3, 128.4, -34, 6, 3, 4, coat);
+  }
+  eyes(head, 5.3, 128, -42, 1.7);
+  longTail(m, 70, 25, coat, patch);
+  return m.parts;
+}
+
+function gorilla(fur, silver, skin) {
+  const m = model(),
+    body = m.joint('body');
+  body(-12, 16, -12, 24, 22, 26, fur);
+  body(-11, 28, -9, 22, 12, 24, silver);
+  body(-16, 28, -16, 32, 12, 15, fur);
+  for (const side of [-1, 1]) {
+    const x = side * 14;
+    const arm = m.joint(side < 0 ? 'strideL' : 'strideR', x, 34, -10);
+    arm(x - 4.5, 16, -15, 9, 21, 10, fur);
+    arm(x - 3.5, 4, -19, 7, 14, 10, fur);
+    arm(x - 3.5, 0, -21, 7, 5, 10, skin);
+    const leg = m.joint(side < 0 ? 'strideR' : 'strideL', side * 7, 21, 9);
+    leg(side * 7 - 4, 5, 5, 8, 18, 11, fur);
+    leg(side * 7 - 3.5, 0, 4, 7, 6, 10, skin);
+  }
+  const head = m.joint('head', 0, 34, -12);
+  head(-7, 32, -22, 14, 15, 14, fur);
+  head(-6, 30, -24, 12, 11, 5, skin);
+  head(-4.5, 33, -26, 9, 4, 5, skin);
+  head(-6.5, 39.5, -24.2, 13, 2.6, 4, fur);
+  eyes(head, 3.6, 38, -24.4, 1.5);
+  return m.parts;
+}
+
+function pig(coat, dapple, pink) {
+  const m = model(),
+    body = m.joint('body');
+  body(-8.5, 8, -13, 17, 15, 30, coat);
+  body(-7, 21, -11, 14, 3, 24, coat);
+  for (const side of [-1, 1]) body(side * 8.4 - 0.35, 16, 2, 0.7, 5, 7, dapple);
+  legs(m, {
+    spread: 5.7,
+    front: -9,
+    rear: 12,
+    width: 4.5,
+    height: 11,
+    paws: 2,
+    thigh: coat,
+    foot: 0x695349,
+  });
+  const head = m.joint('head', 0, 17, -12);
+  head(-7.2, 10, -23, 14.4, 12, 13, coat);
+  head(-5, 11, -26, 10, 5.5, 5, pink);
+  for (const side of [-1, 1]) {
+    head(side * 5 - 2, 20, -17, 4, 6, 3.5, dapple);
+    head(side * 2 - 0.8, 13, -26.15, 1.6, 2.2, 0.4, 0x884f4e);
+  }
+  eyes(head, 5.2, 17, -23.3);
+  const tail = m.joint('tail', 0, 18, 16);
+  tail(-1, 16.5, 15.4, 2, 2, 7, pink);
+  tail(-1, 18, 20.5, 2, 3.8, 1.9, pink);
+  tail(-1, 20, 18, 2, 1.8, 4.3, pink);
+  return m.parts;
+}
+
+function cow(hide, patch, muzzle) {
+  const m = model(),
+    body = m.joint('body');
+  body(-12, 23, -27, 24, 22, 55, hide);
+  body(-10, 20, -15, 20, 7, 35, hide);
+  for (const side of [-1, 1]) {
+    const x = side < 0 ? -12.2 : 11.8;
+    body(x, 30, -24, 0.4, 14, 14, patch);
+    body(x, 25, -18, 0.4, 7, 11, patch);
+    body(x, 29, 5, 0.4, 10, 12, patch);
+    body(x, 36, 12, 0.4, 9, 14, patch);
+  }
+  legs(m, {
+    spread: 8.3,
+    front: -19,
+    rear: 21,
+    width: 5.2,
+    height: 26,
+    paws: 3,
+    thigh: hide,
+    foot: 0x51463c,
+  });
+  const head = m.joint('head', 0, 39, -22);
+  head(-7.3, 33, -42, 14.6, 15, 19, hide);
+  head(-6.7, 32, -45.5, 13.4, 6, 7, muzzle);
+  for (const side of [-1, 1]) {
+    head(side * 10 - 3.4, 41, -32, 6.8, 4, 6.5, patch);
+    head(side * 6 - 1.6, 46.5, -33, 3.2, 4, 3.4, 0xd8c098);
+    head(side * 7.2 - 1.1, 49.5, -33, 2.2, 3, 2.5, 0xb89e77);
+    head(side * 3.4 - 0.9, 34, -45.7, 1.8, 1.3, 0.5, 0x724c49);
+  }
+  eyes(head, 6.8, 41, -39.5, 2.2);
+  longTail(m, 41, 27, hide, patch);
+  return m.parts;
+}
+
+function horse(coat, mane, sock) {
+  const m = model(),
+    body = m.joint('body');
+  body(-10, 29, -24, 20, 19, 48, coat);
+  body(-9, 27, -16, 18, 7, 32, coat);
+  // Saddle blanket and seat mark the rider's position in first and third person.
+  body(-10.4, 41, -8, 20.8, 7.5, 18, 0x46676a);
+  body(-7, 47.5, -7, 14, 2.5, 15, 0x694830);
+  legs(m, {
+    spread: 6.8,
+    front: -17,
+    rear: 17,
+    width: 4.6,
+    height: 32,
+    paws: 4.5,
+    thigh: coat,
+    foot: sock,
+  });
+  const head = m.joint('head', 0, 43, -18);
+  head(-5, 40, -28, 10, 12, 14, coat);
+  head(-4.6, 48, -32, 9.2, 10, 12, coat);
+  head(-2.1, 48, -22, 4.2, 12, 3.5, mane);
+  head(-4.6, 54, -40, 9.2, 9, 12.5, coat);
+  head(-3.8, 51, -46, 7.6, 7, 10, coat);
+  head(-3.7, 51, -46.5, 7.4, 4, 3.5, mane);
+  for (const side of [-1, 1]) head(side * 3 - 1.3, 62, -31, 2.6, 3.5, 3, coat);
+  eyes(head, 4.3, 58.8, -38);
+  const tail = m.joint('tail', 0, 43, 22);
+  tail(-3, 27, 21.5, 6, 18.5, 8, mane);
+  tail(-2.7, 16, 24.3, 5.4, 14, 6.8, mane);
+  return m.parts;
+}
+
 function avatar() {
   const m = model(),
     body = m.joint('body');
@@ -179,6 +362,15 @@ function avatar() {
 
 // Each coat uses the same articulated anatomy. Its index is part of the world save.
 export const COATS = {
+  giraffe: [giraffe(0xdbad5f, 0x82502d, 0xe5cea4), giraffe(0xc79751, 0x6b482f, 0xe6c99d)],
+  gorilla: [gorilla(0x423e3b, 0x827e77, 0x534b46), gorilla(0x3e3935, 0x625a53, 0x4f4742)],
+  pig: [pig(0xdfa094, 0xc58175, 0xc98680), pig(0xb68872, 0x725749, 0xc68c80)],
+  cow: [cow(0xe0d8bd, 0x4a4541, 0xc79990), cow(0xb68962, 0x805d45, 0xa58578)],
+  horse: [
+    horse(0x9c6543, 0x46382e, 0x483c31),
+    horse(0xc49f71, 0x775e43, 0xddd1bc),
+    horse(0x645c59, 0x343236, 0x493f3a),
+  ],
   cat: [
     cat(0xc78a55, 0x8f5739, 0xe6c9a4),
     cat(0xa7a49a, 0x676b65, 0xe4ded1),

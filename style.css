@@ -1469,3 +1469,21 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+#flight-panel {
+  position: absolute;
+  top: 98px;
+  left: 17px;
+  padding: 10px 14px;
+  border-radius: 4px;
+  border: 1px solid #f1efd22f;
+  background: #191c18eb;
+  color: var(--ink);
+}
+.flight-title { display: flex; gap: 15px; align-items: baseline; justify-content: space-between; }
+.flight-title strong { font-size: 15px; }
+.flight-title span, #flight-panel dt { color: var(--amber); font: 10px var(--mono); }
+.flight-title span[data-stall="true"] { color: #ffa38a; }
+#flight-panel dl { display: flex; gap: 16px; margin: 9px 0 0; }
+#flight-panel dt { color: var(--muted); }
+#flight-panel dd { margin: 3px 0 0; font: 14px var(--mono); font-variant-numeric: tabular-nums; }

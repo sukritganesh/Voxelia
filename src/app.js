@@ -285,6 +285,16 @@ const controls = [
   ['Fly up / down', ['Space', '/', 'Shift']],
   ['Break block', ['LMB']],
   ['Place material / spawn animal', ['RMB']],
+  ['Board / use helm / ride / dismount', ['G']],
+  ['Walk on deck / disembark', ['WASD', '/', 'X']],
+  ['Boat propulsion and steering', ['W', 'S', '/', 'A', 'D']],
+  ['Horse canter / jump', ['Shift', '/', 'Space']],
+  ['Aircraft power / bank', ['W', 'S', '/', 'A', 'D']],
+  ['Aircraft pitch / rudder', ['↑', '↓', '/', '←', '→']],
+  ['Aircraft pitch and bank / wheel brake', ['Mouse', '/', 'Space']],
+  ['Throw or launch / place dynamite', ['RMB', '/', 'LMB']],
+  ['Decrease / increase throw power', ['[', ']']],
+  ['Extinguish fires in view', ['B']],
   ['Dismiss animal', ['LMB']],
   ['Prime targeted TNT', ['R']],
   ['Select hotbar slot', ['1', '–', '9', '/', 'Wheel']],
@@ -427,9 +437,22 @@ function updateHud(hud) {
     `Suit ${hud.integrity}%${hud.integrity < 25 ? ' · sprint recharging' : ''}`;
   $('#view-label').textContent = hud.thirdPerson ? 'First person' : 'Third person';
   $('#hud-position').textContent = info.join(' · ');
+  const instruments = hud.instruments;
+  $('#flight-panel').hidden = !instruments;
+  if (instruments) {
+    $('#flight-name').textContent = instruments.name;
+    $('#flight-state').textContent = instruments.state;
+    $('#flight-state').dataset.stall = String(instruments.state === 'Stall');
+    $('#flight-airspeed').textContent = instruments.speed + ' kt';
+    $('#flight-alt').textContent = instruments.altitude + ' m';
+    $('#flight-climb').textContent = (instruments.climb > 0 ? '+' : '') + instruments.climb + ' m/min';
+    $('#flight-power').textContent = instruments.throttle + '%';
+  }
   $('#hud-mode').textContent = [
     hud.flying ? 'FLIGHT' : '',
     hud.flashlight ? 'FLASHLIGHT' : '',
+    hud.activity,
+    hud.toolHint,
     hud.target,
   ]
     .filter(Boolean)
@@ -452,12 +475,13 @@ function showMaterials(fromPause = false) {
 function showPause() {
   openModal(
     'pause',
-    `<h2>World paused</h2><p class="modal-intro" id="paused-title"></p><div class="pause-buttons"><button class="btn primary" id="resume">${icon('play', 16)} Resume world</button>${activeWorld.format === 2 ? '<button class="btn" id="pause-travel">World atlas</button>' : ''}<button class="btn" id="pause-materials">Material palette</button><button class="btn" id="pause-guide">Field guide</button><button class="btn" id="pause-settings">Settings</button><button class="btn" id="leave">Return to launcher</button></div>`,
+    `<h2>World paused</h2><p class="modal-intro" id="paused-title"></p><div class="pause-buttons"><button class="btn primary" id="resume">${icon('play', 16)} Resume world</button>${activeWorld.format === 2 ? '<button class="btn" id="pause-travel">World atlas</button>' : ''}<button class="btn" id="pause-materials">Material palette</button><button class="btn" id="pause-guide">Field guide</button><button class="btn" id="pause-settings">Settings</button><button class="btn" id="pause-extinguish">Extinguish fires in view</button><button class="btn" id="leave">Return to launcher</button></div>`,
     'World paused',
   );
   $('#paused-title').textContent = activeWorld.name;
   $('#resume').onclick = resumeGame;
   $('#leave').onclick = leaveGame;
+  $('#pause-extinguish').onclick = () => { game.extinguish(); resumeGame(); };
   $('#pause-settings').onclick = showSettings;
   $('#pause-materials').onclick = () => showMaterials(true);
   $('#pause-guide').onclick = () => showGuide();
@@ -524,6 +548,7 @@ async function launch() {
     $('#hud-position').textContent = '';
     $('#hud-mode').textContent = '';
     $('#hud-integrity').hidden = true;
+    $('#flight-panel').hidden = true;
     $('#launcher').hidden = true;
     $('#play-screen').hidden = false;
     $('#hud-fps').hidden = !settings.fps;
@@ -543,6 +568,7 @@ async function launch() {
       flightSpeed: flightSpeed(settings.flightSpeed),
       quality: settings.quality,
       onHud: updateHud,
+      onNotice: notify,
       onSlot: selectSlot,
       onPause: (reason) => {
         if (reason === 'atlas') showAtlas();

@@ -1,0 +1,329 @@
+// Coordinates are metres from the fuselage centre, with the propeller toward -Z.
+export const AIRCRAFT_TYPES = Object.freeze({
+  biplane: {
+    name: 'Harbor Biplane',
+    span: 12.8,
+    length: 9.3,
+    gear: 1.5,
+    stall: 18,
+    cruise: 43,
+    power: 3.4,
+    rollRate: 0.74,
+    pitchRate: 0.48,
+    wing: 1.82,
+    seatZ: 0.03,
+    eye: 1.05,
+    mainZ: -0.82,
+    tailwheel: true,
+  },
+  monoplane: {
+    name: 'Courier Monoplane',
+    span: 10.5,
+    length: 8.4,
+    gear: 1.26,
+    stall: 21,
+    cruise: 65,
+    power: 4.7,
+    rollRate: 1.32,
+    pitchRate: 0.62,
+    wing: -0.24,
+    seatZ: 0.22,
+    eye: 0.94,
+    mainZ: -0.64,
+    tailwheel: true,
+  },
+  trainer: {
+    name: 'Highwing 172',
+    span: 11.0,
+    length: 8.25,
+    gear: 1.25,
+    stall: 22,
+    cruise: 56,
+    power: 3.7,
+    rollRate: 0.91,
+    pitchRate: 0.48,
+    wing: 1.3,
+    seatZ: -0.57,
+    eye: 0.77,
+    mainZ: 0.32,
+    tailwheel: false,
+  },
+});
+const color = (hex) => [16, 8, 0].map((shift) => ((hex >> shift) & 255) / 255);
+const rubber = color(0x333330),
+  metal = color(0x637375),
+  seat = color(0x644634),
+  rim = color(0xd8c8a0);
+const pilotCoat = color(0x784e35),
+  cap = color(0x6d4936),
+  skin = color(0xc89065),
+  visor = color(0x34484c);
+const paint = {
+  biplane: [color(0x526963), color(0xd4c49c), color(0x925b37)],
+  monoplane: [color(0xb84231), color(0xe6c989), color(0x59423c)],
+  trainer: [color(0xe0e2d9), color(0xe8e7df), color(0x37738b)],
+};
+
+function makeModel(type) {
+  const d = AIRCRAFT_TYPES[type],
+    [body, wing, stripe] = paint[type];
+  const nose = -d.length * 0.43,
+    tail = d.length * 0.57,
+    semi = d.span / 2;
+  const parts = [];
+  // A joint rotates each box about an optional hinge, in its local frame.
+  function box(x, y, z, w, h, l, rgb, joint = null, pivot = [x, y, z], angle = 0, axis = 2) {
+    parts.push({
+      center: [x, y, z],
+      half: [w / 2, h / 2, l / 2],
+      rgb,
+      joint,
+      pivot,
+      angle,
+      axis,
+    });
+  }
+  function strut(x1, y1, x2, y2, z, width) {
+    box(
+      (x1 + x2) / 2,
+      (y1 + y2) / 2,
+      z,
+      width,
+      Math.hypot(x2 - x1, y2 - y1),
+      width,
+      metal,
+      null,
+      undefined,
+      -Math.atan2(x2 - x1, y2 - y1),
+    );
+  }
+  // Leave the cockpit open inside the coaming and behind the instrument panel.
+  box(0, -0.28, 0.02, 1.02, 0.35, 2.95, body);
+  const firewall = Math.min(-1.08, d.seatZ - 1.0);
+  box(0, 0.02, (nose + firewall) / 2, 1.14, 0.96, firewall - nose, body);
+  box(0, 0.03, nose + 0.12, 1.22, 1.04, 0.35, type === 'trainer' ? stripe : metal);
+  box(0, -0.04, nose - 0.12, 0.34, 0.34, 0.47, metal);
+  for (const s of [-1, 1]) {
+    box(s * 0.525, 0.04, 0.16, 0.13, 0.62, 2.72, body);
+    box(s * 0.595, 0.04, 0.16, 0.018, 0.095, 2.63, stripe);
+    box(s * 0.515, 0.355, 0.16, 0.15, 0.065, 2.72, type === 'trainer' ? body : seat);
+  }
+  const panelZ = d.seatZ - 0.87;
+  box(0, 0.34, panelZ, 0.98, 0.46, 0.14, rubber);
+  for (let i = 0; i < 4; i++) {
+    const x = (i - 1.5) * 0.205;
+    box(x, 0.457, panelZ + 0.08, 0.13, 0.13, 0.025, rim);
+    box(x, 0.457, panelZ + 0.095, 0.105, 0.105, 0.015, rubber);
+    box(
+      x - 0.014,
+      0.471,
+      panelZ + 0.106,
+      0.014,
+      0.075,
+      0.009,
+      rim,
+      null,
+      undefined,
+      (i - 1.1) * 0.62,
+    );
+  }
+  box(0, -0.05, d.seatZ + 0.17, 0.66, 0.14, 0.69, seat);
+  box(0, 0.16, d.seatZ + 0.44, 0.65, 0.46, 0.12, seat);
+  box(0, -0.025, d.seatZ - 0.22, 0.055, 0.39, 0.055, metal);
+  for (let i = 0; i < 5; i++) {
+    const l = (tail - 1.5) / 5;
+    box(
+      0,
+      -0.025 + i * 0.037,
+      1.5 + (i + 0.5) * l,
+      1.12 - i * 0.2,
+      0.74 - i * 0.11,
+      l + 0.012,
+      body,
+    );
+  }
+  box(0, 0.57, tail - 0.58, 0.14, 1.03, 0.96, body);
+  box(0, 0.87, tail - 0.38, 0.15, 0.71, 0.53, stripe);
+  box(0, 0.64, tail - 0.07, 0.13, 1.05, 0.38, wing, 'rudder', [0, 0.64, tail - 0.26], 0, 1);
+  box(0, 0.22, tail - 1.04, 3.92, 0.14, 0.66, wing);
+  box(0, 0.22, tail - 0.55, 3.72, 0.11, 0.38, stripe, 'elevator', [0, 0.22, tail - 0.74], 0, 0);
+  const wingAt = (height, halfSpan, offset) => {
+    for (const s of [-1, 1]) {
+      // Three chord lengths give each wing a stepped, tapered planform.
+      const spans = [0, 0.49, 0.88, 1];
+      for (let i = 0; i < 3; i++) {
+        const from = halfSpan * spans[i],
+          to = halfSpan * spans[i + 1];
+        const chord = [1.64, 1.42, 0.98][i];
+        box((s * (from + to)) / 2, height, offset + i * 0.09, to - from, 0.15, chord, wing);
+      }
+      box(
+        s * halfSpan * 0.72,
+        height,
+        offset + 0.9,
+        halfSpan * 0.41,
+        0.095,
+        0.35,
+        body,
+        s > 0 ? 'rightAileron' : 'leftAileron',
+        [0, height, offset + 0.72],
+        0,
+        0,
+      );
+      box(
+        s * halfSpan * 0.928,
+        height + 0.081,
+        offset + 0.18,
+        halfSpan * 0.065,
+        0.025,
+        1.02,
+        stripe,
+      );
+    }
+  };
+  wingAt(d.wing, semi, type === 'biplane' ? -0.92 : -0.52);
+  if (type === 'biplane') {
+    wingAt(-0.45, semi * 0.93, -0.45);
+    for (const s of [-1, 1])
+      for (const z of [-1.09, 0.04]) {
+        strut(s * 3.88, -0.4, s * 4.45, d.wing, z, 0.087);
+        strut(s * 0.46, 0.34, s * 1.25, d.wing, z, 0.078);
+      }
+  } else if (type === 'trainer') {
+    for (const s of [-1, 1]) {
+      strut(s * 0.53, -0.33, s * 3.73, d.wing, -0.34, 0.092);
+      for (const z of [-1.14, 0.28, 1.19]) box(s * 0.55, 0.795, z, 0.075, 1.02, 0.085, body);
+    }
+    box(0, d.wing, 0.05, 1.31, 0.15, 2.54, body);
+  }
+  const tire = (x, y, z, r) => {
+    box(x, y, z, r * 0.7, r * 2, r * 1.26, rubber);
+    box(x, y, z, r * 0.7, r * 1.28, r * 2, rubber);
+    box(x, y, z, r * 0.75, r * 0.81, r * 0.81, metal);
+  };
+  for (const s of [-1, 1]) {
+    strut(s * 0.4, -0.24, s * 1.21, -d.gear + 0.29, d.mainZ, 0.11);
+    tire(s * 1.22, -d.gear + 0.32, d.mainZ, 0.32);
+  }
+  const thirdZ = d.tailwheel ? tail - 0.62 : nose + 0.67;
+  const thirdGear = d.gear - (d.tailwheel ? 0.56 : 0);
+  box(0, -(thirdGear + 0.08) / 2, thirdZ, 0.09, thirdGear - 0.25, 0.11, metal);
+  tire(0, -thirdGear + 0.21, thirdZ, 0.21);
+  for (const s of [-1, 1]) {
+    const hub = [0, 0.0, nose - 0.32];
+    box(0, s * 0.62, hub[2], 0.145, 1.2, 0.085, rubber, 'prop', hub);
+    box(0, s * 1.18, hub[2], 0.15, 0.13, 0.091, rim, 'prop', hub);
+  }
+  box(0, 0, nose - 0.38, 0.22, 0.22, 0.24, stripe);
+  box(0, 0.25, d.seatZ + 0.1, 0.46, 0.49, 0.29, pilotCoat, 'pilot');
+  box(0, 0.645, d.seatZ + 0.075, 0.32, 0.34, 0.31, skin, 'pilot');
+  box(0, 0.8, d.seatZ + 0.06, 0.36, 0.16, 0.35, cap, 'pilot');
+  box(0, 0.685, d.seatZ - 0.092, 0.34, 0.09, 0.045, visor, 'pilot');
+  return parts;
+}
+const models = Object.fromEntries(
+  Object.keys(AIRCRAFT_TYPES).map((type) => [type, makeModel(type)]),
+);
+
+export function aircraftAxes(a) {
+  const s = Math.sin(a.yaw),
+    c = Math.cos(a.yaw),
+    p = Math.sin(a.pitch),
+    h = Math.cos(a.pitch),
+    r = Math.sin(a.bank),
+    b = Math.cos(a.bank);
+  return [
+    [c * b + s * p * r, -h * r, s * b - c * p * r],
+    [c * r - s * p * b, h * b, s * r + c * p * b],
+    [-s * h, -p, c * h],
+  ];
+}
+
+export function worldPoint(a, axes, local) {
+  const [x, y, z] = local,
+    [xx, yy, zz] = axes;
+  return [
+    a.x + xx[0] * x + yy[0] * y + zz[0] * z,
+    a.y + xx[1] * x + yy[1] * y + zz[1] * z,
+    a.z + xx[2] * x + yy[2] * y + zz[2] * z,
+  ];
+}
+const FACES = [
+  [1, 3, 7, 5],
+  [4, 6, 2, 0],
+  [6, 7, 3, 2],
+  [0, 1, 5, 4],
+  [5, 7, 6, 4],
+  [0, 2, 3, 1],
+];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+function rotate(axes, axis, angle) {
+  const i = (axis + 1) % 3,
+    j = (axis + 2) % 3,
+    c = Math.cos(angle),
+    s = Math.sin(angle),
+    out = axes.slice();
+  out[i] = axes[i].map((v, k) => v * c + axes[j][k] * s);
+  out[j] = axes[j].map((v, k) => v * c - axes[i][k] * s);
+  return out;
+}
+
+export function meshBox(mesh, eye, sun, center, axes, half, rgb) {
+  const delta = eye.map((v, i) => v - center[i]);
+  for (let corner = 0; corner < 8; corner++) {
+    for (let n = 0; n < 3; n++)
+      mesh.corners[corner * 3 + n] =
+        center[n] +
+        (corner & 1 ? 1 : -1) * half[0] * axes[0][n] +
+        (corner & 2 ? 1 : -1) * half[1] * axes[1][n] +
+        (corner & 4 ? 1 : -1) * half[2] * axes[2][n];
+  }
+  for (let axis = 0; axis < 3; axis++) {
+    const facing = dot(axes[axis], delta),
+      sign = Math.sign(facing);
+    if (Math.abs(facing) <= half[axis]) continue;
+    const light =
+      0.76 + 0.31 * Math.max(0, sign * dot(axes[axis], sun)) + 0.065 * sign * axes[axis][1];
+    mesh.face(mesh.corners, FACES[axis * 2 + Number(sign < 0)], rgb, light);
+  }
+}
+
+export function drawAircraft(mesh, a, eye, sun, drawPilot) {
+  const axes = aircraftAxes(a);
+  const states = {
+    rudder: -0.48 * a.rudder,
+    elevator: 0.38 * a.stickPitch,
+    rightAileron: 0.38 * a.stickRoll,
+    leftAileron: -0.38 * a.stickRoll,
+    prop: a.prop,
+  };
+  for (const part of models[a.type]) {
+    if (part.joint === 'pilot' && !drawPilot) continue;
+    const angle = part.angle + (states[part.joint] ?? 0);
+    if (!angle)
+      meshBox(mesh, eye, sun, worldPoint(a, axes, part.center), axes, part.half, part.rgb);
+    else {
+      const rotated = rotate(axes, part.axis, angle),
+        [x, y, z] = worldPoint(a, axes, part.pivot);
+      const offset = part.center.map((v, i) => v - part.pivot[i]);
+      meshBox(
+        mesh,
+        eye,
+        sun,
+        worldPoint(
+          {
+            x,
+            y,
+            z,
+          },
+          rotated,
+          offset,
+        ),
+        rotated,
+        part.half,
+        part.rgb,
+      );
+    }
+  }
+}
