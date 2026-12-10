@@ -120,7 +120,8 @@ function inWaterfront(b) {
   return b.x < x + width && b.z < z + height && b.x + b.w > x && b.z + b.d > z;
 }
 
-function facade(b, sampleNatural) {
+function facade(b, sampleNatural, streets) {
+  const portals = frontVectors.map((_, side) => portal(b, side));
   const preferred = (b.w > b.d ? 0 : 1) + ((b.seed >>> 5) & 2);
   let street = preferred,
     deck = null;
@@ -128,7 +129,7 @@ function facade(b, sampleNatural) {
   if (b.kind === HOUSE && inWaterfront(b)) {
     for (const radius of [7, 15, 22]) {
       for (let side = 0; side < 4; side++) {
-        const p = portal(b, side);
+        const p = portals[side];
         if (!p) continue;
         const land = sampleNatural(b.x + p.x + p.dx * radius, b.z + p.z + p.dz * radius);
         if (land && land.waterLevel > land.height) {
@@ -140,7 +141,22 @@ function facade(b, sampleNatural) {
       if (deck) break;
     }
   }
-  b.entry = portal(b, street) ?? portal(b, (street + 1) % 4);
+  // Street addresses and entrance locations are not source attributes. Use
+  // the closest visible road to choose a plausible entrance on this parcel.
+  let entry = portals[street] ?? portals.find(Boolean);
+  if (streets?.pavement) {
+    approach: for (let distance = 2; distance <= 41; distance += 3) {
+      for (let i = 0; i < 4; i++) {
+        const p = portals[(street + i) % 4];
+        if (!p || p === deck) continue;
+        if (streets.pavement(b.x + p.x + p.dx * distance, b.z + p.z + p.dz * distance)) {
+          entry = p;
+          break approach;
+        }
+      }
+    }
+  }
+  b.entry = entry;
   b.deck = deck;
   b.facadeReady = true;
 }
@@ -456,7 +472,7 @@ export function createTownBuildings(bytes, sampleNatural, streets, waterfront) {
         if (u < -2 || u > b.w + 1 || v < -2 || v > b.d + 1) continue;
         const inside = contains(b, u, v);
         if (!inside && (natural?.waterLevel ?? -1) > (natural?.height ?? Infinity)) continue;
-        if (!b.facadeReady) facade(b, sampleNatural);
+        if (!b.facadeReady) facade(b, sampleNatural, streets);
         const base = placeBase(b, sampleNatural);
         const building = detail(b, u, v, inside, base);
         if (!building) continue;

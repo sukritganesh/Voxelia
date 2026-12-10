@@ -49,6 +49,20 @@ test('a Keys cottage has an open entrance, glazing, walkable interior and a lago
   assert.equal(pack.column(5107, 16012, { height: 554, waterLevel: 558 }), null);
 });
 
+test('a storefront opens toward the nearest mapped street', () => {
+  const pack = createTownBuildings(
+    fixture([{ x: 10, z: 10, w: 20, d: 14, kind: 4, h: 7 }]),
+    () => ground,
+    {
+      roadRects: () => [],
+      pavement: (x, z) => x >= 33 && x < 40,
+    },
+  );
+  const glassOrFrame = [BLOCK.WOOD, BLOCK.GLASS];
+  assert.equal(pack.column(29, 17, ground).building.blockAt(560), BLOCK.AIR);
+  assert.ok(glassOrFrame.includes(pack.column(10, 17, ground).building.blockAt(560)));
+});
+
 test('a road can resize or eliminate a small footprint while both render distances preserve open streets', () => {
   const pack = createTownBuildings(
     fixture([

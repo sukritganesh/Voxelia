@@ -7,6 +7,9 @@ export const TAHOE_BOUNDS = Object.freeze({ minX: -24576, maxX: 24576, minZ: -32
 // Shared projected extent of the airport's close-up atlas layer and horizon texture.
 export const AIRPORT_MAP = Object.freeze({ minX: 5600, minZ: 19136, width: 1536, height: 3072 });
 
+export const KEYS_MAP = Object.freeze({ minX: 3840, minZ: 15232, width: 2560, height: 2560 });
+export const TOWN_MAP = Object.freeze({ minX: 2048, minZ: 12288, width: 10240, height: 10240 });
+
 export const TAHOE_LANDMARKS = Object.freeze(
   [
     { id: 'emerald-bay', name: 'Emerald Bay', x: -2700, z: 15192, lookX: -0.0453, lookZ: -0.999 },
@@ -23,6 +26,39 @@ export const TAHOE_LANDMARKS = Object.freeze(
       lookX: -1,
       lookZ: 0,
       pitch: 0.075,
+    },
+    {
+      id: 'tahoe-keys-marina',
+      name: 'Tahoe Keys Marina',
+      x: 5784,
+      z: 16061,
+      lookX: -0.65,
+      lookZ: -0.76,
+    },
+    {
+      id: 'heavenly-village',
+      name: 'Heavenly Village',
+      x: 10902,
+      z: 13572,
+      lookX: 1,
+      lookZ: 0,
+      pitch: 0.12,
+    },
+    {
+      id: 'lakeview-commons',
+      name: 'Lakeview Commons',
+      x: 8011,
+      z: 15015,
+      lookX: -0.19,
+      lookZ: -0.982,
+    },
+    {
+      id: 'south-lake-y',
+      name: 'South Lake Tahoe · The Y',
+      x: 5710,
+      z: 18580,
+      lookX: 0.8,
+      lookZ: -0.6,
     },
   ].map(Object.freeze),
 );
@@ -80,10 +116,13 @@ export function loadTahoeSurvey(fetcher = fetch) {
     loadTahoeRelief(fetcher),
     import('./tahoe-airport.js').then((module) => module.loadAirport(fetcher)),
   ])
-    .then(([sample, airport]) => {
+    .then(async ([sample, airport]) => {
+      const { loadSouthLakeTahoe } = await import('./south-lake-tahoe.js');
+      const town = await loadSouthLakeTahoe(fetcher, sample);
       return {
         sample,
         airport,
+        town,
         seaLevel: TAHOE_SEA_LEVEL,
         datum: TAHOE_DATUM,
         spawn: TAHOE_LANDMARKS[0],
