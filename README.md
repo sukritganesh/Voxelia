@@ -44,7 +44,7 @@ The game uses WebGL and a keyboard and mouse. The server listens on the loopback
 
 ![Third-person view of the surveyor approaching a cat, a sheep and a dog in Alder Reach](docs/images/wildlife.webp)
 
-Cats pause to look around, dogs wag their tails, and sheep dip their heads to graze. The wildlife palette also includes giraffes, gorillas, pigs, cows, and rideable horses. Animals have species-specific footprints, headroom, and gaits. They can push back against your path and hop a one-block ledge with enough clearance. Press **V** to see the 1.76-metre surveyor. The camera draws closer when you back against a wall.
+Cats pause to look around, dogs wag their tails, and sheep dip their heads to graze. The wildlife palette also includes giraffes, gorillas, pigs, cows, horses, donkeys, coyotes, cheetahs, ocelots and buffalo. Animals have species-specific footprints, headroom, and gaits. They can push back against your path and hop a one-block ledge with enough clearance. Press **V** to see the 1.76-metre surveyor. The camera draws closer when you back against a wall.
 
 ## Controls
 
@@ -60,6 +60,10 @@ Cats pause to look around, dogs wag their tails, and sheep dip their heads to gr
 | Break or place a block | Left or right mouse button |
 | Dismiss the animal under the crosshair | Left mouse button |
 | Spawn an animal with its tool equipped | Right mouse button on clear ground |
+| Startle the animal under the crosshair | P |
+| Draw and release an arrow | Hold and release right mouse |
+| Edit a sign | Aim at the board and press G or right-click |
+| Hide or show the HUD | H |
 | Prime the TNT under the crosshair | R |
 | Board, sit at the helm, stand, pilot, mount or dismount | G |
 | Leave a boat | X |
@@ -75,23 +79,31 @@ Cats pause to look around, dogs wag their tails, and sheep dip their heads to gr
 
 Aim the crosshair at a block within seven metres. The outline shows the block you can break or attach another material to. To climb a one-block bank from the water, swim toward it while holding **Space**. If the browser declines mouse capture, drag to look or use the arrow keys.
 
-Press **E**, choose one of the nine hotbar slots, then click a material to equip it. Switch slots and equip as many materials as you like. Press **E**, **Esc**, or **Done** to close the palette. Search by name or filter by category. Under **Wildlife**, equip an animal and right-click a clear patch of ground. Each animal gets a coat from its species’ palette. Left-click an animal to dismiss it. Aim at a nearby horse and press **G** to mount. **W/S** move forward or back, **A/D** steer, **Shift** canters, and **Space** jumps. Press **G** again to dismount on clear ground.
+Press **E**, choose one of the nine hotbar slots, then click a material to equip it. Switch slots and equip as many materials as you like. Press **E**, **Esc**, or **Done** to close the palette. Search by name or filter by category. Under **Wildlife**, equip an animal and right-click a clear patch of ground. Each animal gets a coat from its species’ palette. Left-click an animal to dismiss it. Aim at a nearby horse or donkey and press **G** to mount. **W/S** move forward or back, **A/D** steer, **Shift** canters, and **Space** jumps. Press **G** again to dismount on clear ground.
 
 Flight speed is adjustable from 2 to 80 metres per second in **Settings → Flight speed**. The default is 11 m/s. This preference applies across worlds.
 
 ### Take a boat out
 
-Open **E → Boats**, equip a boat, and right-click open water. Approach its side and press **G** to board. Walk to the helm and press **G** again to sit. **W/S** paddle, row, or apply motor power and reverse. **A/D** steer. Press **G** to stand and walk on the deck as the hull coasts. **X** steps off.
+Open **E → Boats**, equip a boat, and right-click water or clear ground. Approach its side and press **G** to board. Walk to the helm and press **G** again to sit. **W/S** paddle, row, or apply motor power and reverse. **A/D** steer. Press **G** to stand and walk on the deck as the hull coasts. **X** steps off.
 
-The touring kayak has a double-ended paddle. One person operates the cedar rowboat's paired oars. The aluminum skiff has an outboard, the mahogany runabout is the fastest boat, and the 3 × 8 metre harbor launch has the most deck space.
+The ten hulls range from a one-person kayak to a 40 ft cabin cruiser with a flybridge. The jet ski and 25 ft speedboat offer quick handling. Hulls follow flowing water and ground when the bottom is too shallow. The 40 ft keelboat needs nearly two blocks of water. Use the usual helm controls to sail it, with wind affecting speed and sideways drift. Kayaks, rowboats and the airboat can work their way over land at reduced speed. Press **V** at the helm for the driver's view or a chase camera.
+
+### Lay a railway
+
+Under **Railway**, lay plain, powered or brake rails on top of blocks. Adjacent rails join automatically around corners and across one-block grades. At a junction, a straight route takes priority. Equip one of the three individual carts and right-click an empty rail. Approach and press **G** to sit. **W/S** move in either direction relative to your seat, and you can turn your head to either side.
+
+Plain rail coasts, climbs cost speed, and a descent can build momentum up to 10 m/s. Powered rails accelerate a cart in stages up to 13 m/s. A rider adds weight. Brake track requires manual input. A cart leaving the line slows quickly. Step out with **G** and walk against it to push it along the track or across level ground and down slopes.
 
 ### Fly from the airfield
 
-Under **Aircraft**, equip the open-cockpit Harbor Biplane, the open-cockpit Courier Monoplane, or the enclosed Highwing 172 trainer. Right-click a level stretch of ground with room for both wings. The Tahoe airport runway is a good starting point. Stand by the cockpit and press **G**.
+Under **Aircraft**, choose the Harbor Biplane, Courier Monoplane, Highwing 172, F-35 Jet, P-51 Mustang or B-17 Flying Fortress. Right-click a level stretch of ground with room for both wings. The Tahoe airport runway is a good starting point. Stand by the cockpit and press **G**.
 
-Hold **W** to increase throttle. Use **←/→** for rudder on the runway. Around 36–44 knots, depending on the aircraft, briefly press **↓** or move the mouse down to raise the nose. Release to let the aircraft settle. **A/D** or horizontal mouse movement banks, **↑** lowers the nose, and **S** reduces throttle. Use **V** to switch between cockpit and chase views.
+Hold **W** to increase throttle. Use **←/→** for rudder on the runway. As airspeed builds, briefly press **↓** or move the mouse down to raise the nose. Release to let the aircraft settle. **A/D** or horizontal mouse movement banks, **↑** lowers the nose, and **S** reduces throttle. Use **V** to switch between cockpit and chase views.
 
 For landing, align with the runway, reduce power, level the wings, and ease the descent onto the wheels. Hold **Space** to brake. The instrument panel shows airspeed, altitude, climb rate, throttle, and a stall indication. A hard or badly angled impact ejects the pilot and breaks the aircraft into short-lived fire and debris. The crash leaves the landscape intact.
+
+The F-35, Mustang and Fortress have cosmetic tracer fire on the left mouse button. The right mouse button launches the jet's air-to-ground missile, the Mustang's rocket, or releases a bomb from the Fortress. These use different voxel footprints. The jet missile cuts a larger crater than a single TNT charge. Each aircraft has its own crash effects.
 
 ### Light a campsite
 
@@ -101,13 +113,19 @@ Under **Plants**, build with meadow turf, pine duff, willow foliage and flowerin
 
 ![Campfire, planted flowers and an oil lamp above Emerald Bay at night](docs/images/emerald-bay-camp.webp)
 
+The Plants palette includes sixteen new one-cell plant objects, among them tall sunflowers, bluebells, reeds, huckleberry bushes and prickly pears. New procedural worlds grow regional plants and tree varieties from their seed. Combine the four new log and leaf pairs to build cedar, aspen, ponderosa and maple trees.
+
 ### Build a workshop
+
+Use **Furniture → Cedar fence** to join neighboring fence posts with horizontal rails. Place a **Wooden sign** on a floor or wall. Aim at it and press **G** to write up to three lines. A left click removes the board.
 
 Under **Furniture**, choose an anvil, outhouse toilet, wood-fired furnace, wooden chair, or wooden table. Face the direction you want to build. The furnace needs two clear cells vertically, and the table needs two horizontally. Breaking either half removes the whole piece. To clear space with TNT, place it, aim at it, and press **R**. The striped block flashes briefly before clearing nearby blocks. Neighboring charges chain together. Nearby blasts launch the player and damage the suit. Grouped charges widen the crater, successive pushes add together, and solid cover dampens the impact. Suit integrity recovers after four seconds without a hit. Sprint becomes available again at 25% integrity.
 
 ![Anvil, outhouse toilet, lit furnace, chair and table built beside a river at dusk](docs/images/riverside-workshop.webp)
 
 ### Fire and throwable tools
+
+With the bow equipped, hold the right mouse button to draw and release it to shoot. Arrows arc, stick briefly in terrain and startle wildlife.
 
 Choose **Fire** under **Tools** and right-click a tile. Timber burns slowly, foliage burns faster, and fire on stone goes out quickly. Directly ignited grass or meadow turf becomes soil. Grass never receives or transmits spreading fire. Each burning fuel tile can ignite one face-sharing fuel tile, including above or below, and spread stops after two generations. Lava can ignite touching fuel. Water quenches neighboring flames. **B** extinguishes the fires in your view, and the pause menu has the same control. The one-block campfire provides steady light without spreading fire.
 
@@ -123,13 +141,15 @@ Open **Settings → Graphics quality** in the launcher or pause menu. **Balanced
 
 All three modes use WebGL. The browser selects the graphics adapter, including integrated graphics. High uses a shader to trace sunlight up to 18 metres and falls back to Balanced on devices that cannot run it.
 
-### Set the time
+### Wind, HUD and time
+
+The HUD shows world time and the direction the wind blows toward. Wind changes gradually across the whole world. Toggle **World wind** in Settings. **H** hides or restores the HUD, and Settings lets you choose individual information panels.
 
 In a world, open **Esc → Settings → World clock**. Set dawn, day, dusk and night lengths independently in seconds. Drag **Time of day** to hold a particular moment, or switch **Advance time automatically** back on. The sun moves across the sky and nearby shadows follow it in High graphics.
 
 ## Saves
 
-Voxelia saves boats, aircraft, riding state, burning tiles, projectiles, block edits, liquids, placed and dismissed animals, the world clock, player position, camera mode, hotbar assignments, flashlight state and your atlas points per world. Worlds created with v0.1.0 open with their original blocks and the default hotbar. Open the same local address in the same browser profile to continue. Clearing site data deletes those saves. If the browser denies access to local storage, the launcher indicates that worlds are available only for the current session.
+Voxelia saves signs, wind, minecarts, boats, aircraft, riding state, burning tiles, projectiles, block edits, liquids, placed and dismissed animals, the world clock, player position, camera mode, hotbar assignments, flashlight state and your atlas points per world. Worlds created with v0.1.0 open with their original blocks and the default hotbar. Open the same local address in the same browser profile to continue. Clearing site data deletes those saves. If the browser denies access to local storage, the launcher indicates that worlds are available only for the current session.
 
 ## The challenge
 
