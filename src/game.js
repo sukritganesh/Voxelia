@@ -705,7 +705,11 @@ export class Game {
     this.lastPageCheck = cell;
     const { x, z } = this.worldPosition();
     const key = editRegionKey(x, z);
-    if (key === this.loadedRegion || performance.now() < this.pageRetry) return;
+    if (key === this.loadedRegion) {
+      this.pageRetry = 0;
+      return;
+    }
+    if (performance.now() < this.pageRetry) return;
     const request = ++this.travelId;
     this.loading = true;
     this.loadRegion(x, z)
@@ -799,6 +803,9 @@ export class Game {
   step(dt) {
     const p = this.player,
       k = this.keys;
+    // A mount moves the player directly, outside the walking collision guard.
+    // Hold its pose through an unreadable page. Dismount and retry still work.
+    if (this.pageRetry && this.riding()) return;
     this.tools?.step(dt, this);
     const wasPiloting = this.aircraft?.pilot;
     const event = this.aircraft?.update(dt, p, k);
@@ -1063,6 +1070,8 @@ export class Game {
   }
 
   activityHint() {
+    if (this.pageRetry && this.riding())
+      return 'Waiting for saved terrain · ' + (this.boats.aboard ? 'X to disembark' : 'G to exit');
     if (this.aircraft.pilot)
       return 'W/S power · A/D bank · mouse or ↑/↓ pitch · ←/→ rudder · Space brakes · G exit';
     if (this.wildlife.ridden) return 'Horse · WASD ride · Shift canter · Space jump · G dismount';
