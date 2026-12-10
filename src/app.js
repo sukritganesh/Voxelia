@@ -1,3 +1,4 @@
+import { signText } from './signs.js';
 import { mountClockPanel } from './clock-panel.js';
 import { icon } from './icons.js';
 import { renderDiorama } from './diorama.js';
@@ -71,6 +72,9 @@ const settings = Object.assign(
   {
     coordinates: true,
     fps: true,
+    showWorld: true,
+    showHints: true,
+    showInstruments: true,
     sensitivity: 1,
     flightSpeed: FLIGHT_SPEED.default,
     quality: 'balanced',
@@ -173,7 +177,7 @@ function dismiss() {
     else resumeGame();
     return;
   }
-  if (modalKind === 'pause') {
+  if (modalKind === 'pause' || modalKind === 'sign') {
     resumeGame();
     return;
   }
@@ -252,6 +256,7 @@ function setupCreation() {
       name,
       preset,
       format: 2,
+      garden: preset !== 'tahoe',
       seaLevel: Number($('#sea-level').value),
       seed: $('#new-seed').value.trim() || randomSeed(),
       created,
@@ -288,7 +293,13 @@ const controls = [
   ['Board / use helm / ride / dismount', ['G']],
   ['Walk on deck / disembark', ['WASD', '/', 'X']],
   ['Boat propulsion and steering', ['W', 'S', '/', 'A', 'D']],
-  ['Horse canter / jump', ['Shift', '/', 'Space']],
+  ['Pester animal', ['P']],
+  ['Cart forward / reverse', ['W', '/', 'S']],
+  ['Bow draw / shoot', ['Hold RMB', '/', 'Release']],
+  ['Aircraft tracers / payload', ['LMB', '/', 'RMB']],
+  ['Write on sign', ['RMB']],
+  ['Collapse / restore HUD', ['H']],
+  ['Horse or donkey canter / jump', ['Shift', '/', 'Space']],
   ['Aircraft power / bank', ['W', 'S', '/', 'A', 'D']],
   ['Aircraft pitch / rudder', ['↑', '↓', '/', '←', '→']],
   ['Aircraft pitch and bank / wheel brake', ['Mouse', '/', 'Space']],
@@ -325,9 +336,18 @@ function showGuide(tab = 'controls') {
 function showSettings() {
   openModal(
     'settings',
-    `<h2>Settings</h2><div class="field"><label for="graphics-quality">Graphics quality</label><select id="graphics-quality" aria-describedby="graphics-help"><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High · Ray-traced sunlight</option></select><p class="graphics-help" id="graphics-help"></p></div><label class="setting-row">Show coordinates<input type="checkbox" id="pref-coords"></label><label class="setting-row">Show frame rate<input type="checkbox" id="pref-fps"></label><div class="field"><label for="sensitivity">Mouse sensitivity <span class="settings-value" id="sens-value"></span></label><input id="sensitivity" type="range" min="0.5" max="2" step="0.1"></div><div class="field"><label for="flight-speed">Flight speed <span class="settings-value" id="flight-value" aria-hidden="true"></span></label><input id="flight-speed" type="range" min="${FLIGHT_SPEED.min}" max="${FLIGHT_SPEED.max}" step="1"></div>${game ? '<div id="world-clock-settings"></div>' : ''}<div class="form-actions"><button class="btn primary" id="done-settings">Done</button></div>`,
+    `<h2>Settings</h2><div class="field"><label for="graphics-quality">Graphics quality</label><select id="graphics-quality" aria-describedby="graphics-help"><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High · Ray-traced sunlight</option></select><p class="graphics-help" id="graphics-help"></p></div><label class="setting-row">World, time and wind<input type="checkbox" id="pref-world"></label><label class="setting-row">Contextual controls and target<input type="checkbox" id="pref-hints"></label><label class="setting-row">Flight instruments<input type="checkbox" id="pref-instruments"></label><label class="setting-row">Show coordinates<input type="checkbox" id="pref-coords"></label><label class="setting-row">Show frame rate<input type="checkbox" id="pref-fps"></label><div class="field"><label for="sensitivity">Mouse sensitivity <span class="settings-value" id="sens-value"></span></label><input id="sensitivity" type="range" min="0.5" max="2" step="0.1"></div><div class="field"><label for="flight-speed">Flight speed <span class="settings-value" id="flight-value" aria-hidden="true"></span></label><input id="flight-speed" type="range" min="${FLIGHT_SPEED.min}" max="${FLIGHT_SPEED.max}" step="1"></div>${game ? '<label class="setting-row">World wind<input type="checkbox" id="world-wind"></label><div id="world-clock-settings"></div>' : ''}<div class="form-actions"><button class="btn primary" id="done-settings">Done</button></div>`,
     'Settings',
   );
+  if (game) {
+    const wind = $('#world-wind');
+    wind.checked = game.wind.enabled;
+    wind.onchange = () => {
+      game.wind.enabled = wind.checked;
+      game.wind.advance(0);
+      game.save();
+    };
+  }
   if (game) mountClockPanel($('#world-clock-settings'), game.clock, () => game.save());
   const coords = $('#pref-coords'),
     fps = $('#pref-fps'),
@@ -352,6 +372,18 @@ function showSettings() {
         : 'This device is using Balanced because ray-traced shadows are unavailable.';
     writePreference('settings', settings);
   };
+  for (const [id, key] of [
+    ['world', 'showWorld'],
+    ['hints', 'showHints'],
+    ['instruments', 'showInstruments'],
+  ]) {
+    const input = $('#pref-' + id);
+    input.checked = settings[key];
+    input.onchange = () => {
+      settings[key] = input.checked;
+      writePreference('settings', settings);
+    };
+  }
   coords.checked = settings.coordinates;
   fps.checked = settings.fps;
   sensitivity.value = settings.sensitivity;
@@ -415,7 +447,12 @@ function selectSlot(slot) {
   $('#hud-material').textContent = game.hotbar[slot].name;
 }
 function updateHud(hud) {
-  const info = [hud.heading];
+  const info = [hud.heading, hud.time, hud.wind];
+  $('.hud-card').hidden = !settings.showWorld;
+  $('#hud-mode').hidden = !settings.showHints;
+  $('.game-hud').classList.toggle('collapsed', hud.collapsed);
+  $('#hud-collapse').setAttribute('aria-expanded', String(!hud.collapsed));
+  $('#hud-collapse').textContent = hud.collapsed ? 'Show HUD' : 'Hide HUD';
   if (settings.coordinates) {
     info.push(`X ${hud.x}  Y ${hud.y}  Z ${hud.z}`);
     if (activeWorld.preset === 'tahoe') {
@@ -438,14 +475,15 @@ function updateHud(hud) {
   $('#view-label').textContent = hud.thirdPerson ? 'First person' : 'Third person';
   $('#hud-position').textContent = info.join(' · ');
   const instruments = hud.instruments;
-  $('#flight-panel').hidden = !instruments;
+  $('#flight-panel').hidden = !instruments || !settings.showInstruments;
   if (instruments) {
     $('#flight-name').textContent = instruments.name;
     $('#flight-state').textContent = instruments.state;
     $('#flight-state').dataset.stall = String(instruments.state === 'Stall');
     $('#flight-airspeed').textContent = instruments.speed + ' kt';
     $('#flight-alt').textContent = instruments.altitude + ' m';
-    $('#flight-climb').textContent = (instruments.climb > 0 ? '+' : '') + instruments.climb + ' m/min';
+    $('#flight-climb').textContent =
+      (instruments.climb > 0 ? '+' : '') + instruments.climb + ' m/min';
     $('#flight-power').textContent = instruments.throttle + '%';
   }
   $('#hud-mode').textContent = [
@@ -481,7 +519,10 @@ function showPause() {
   $('#paused-title').textContent = activeWorld.name;
   $('#resume').onclick = resumeGame;
   $('#leave').onclick = leaveGame;
-  $('#pause-extinguish').onclick = () => { game.extinguish(); resumeGame(); };
+  $('#pause-extinguish').onclick = () => {
+    game.extinguish();
+    resumeGame();
+  };
   $('#pause-settings').onclick = showSettings;
   $('#pause-materials').onclick = () => showMaterials(true);
   $('#pause-guide').onclick = () => showGuide();
@@ -561,6 +602,7 @@ async function launch() {
       seed: world.seed,
       preset: world.preset,
       format: world.format,
+      garden: world.garden,
       seaLevel: world.seaLevel,
       survey,
       ...session,
@@ -571,7 +613,32 @@ async function launch() {
       onNotice: notify,
       onSlot: selectSlot,
       onPause: (reason) => {
-        if (reason === 'atlas') showAtlas();
+        if (reason === 'sign') {
+          const { x, y, z } = game.editingSign;
+          const key = game.store.key(x, y, z);
+          openModal(
+            'sign',
+            '<h2>Edit sign</h2><label class="field" for="sign-text">Up to three lines of 20 characters</label><textarea id="sign-text" rows="3"></textarea><div class="form-actions"><button class="btn" id="cancel-sign">Cancel</button><button class="btn primary" id="save-sign">Save sign</button></div>',
+            'Edit sign',
+          );
+          const input = $('#sign-text');
+          input.value = game.signs.text.get(key) || '';
+          input.focus();
+          input.oninput = () =>
+            input.setCustomValidity(
+              signText(input.value) === input.value
+                ? ''
+                : 'Use up to three lines, with up to 20 characters on each line.',
+            );
+          $('#cancel-sign').onclick = resumeGame;
+          $('#save-sign').onclick = () => {
+            if (!input.reportValidity()) return;
+            game.signs.set(key, input.value);
+            game.renderer.invalidate(x, z, false);
+            game.save();
+            resumeGame();
+          };
+        } else if (reason === 'atlas') showAtlas();
         else if (reason === 'materials') showMaterials();
         else showPause();
       },
@@ -633,6 +700,7 @@ $('#world-nav').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 $('#pause').onclick = () => game?.pause();
 $('#hud-palette').onclick = () => game?.pause('materials');
 $('#hud-atlas').onclick = () => game?.pause('atlas');
+$('#hud-collapse').onclick = () => game?.toggleHud();
 $('#hud-view').onclick = () => game?.toggleView();
 $('#close-dialog').onclick = dismiss;
 dialog.addEventListener('close', () => {

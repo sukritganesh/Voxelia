@@ -2,8 +2,12 @@ import { traceCells } from './voxel-ray.js';
 import { overlapsPanel } from './airfield-materials.js';
 import { FluidSimulation, sampleFluid } from './fluids.js';
 import { fluidInfo } from './fluid-catalog.js';
-import { WorldClock } from './world-clock.js';
+import { Signs } from './signs.js';
+import { Minecarts } from './rails.js';
+import { WorldWind } from './wind.js';
+import { WorldClock, formatTime } from './world-clock.js';
 import {
+  fixtureBoxes,
   objectCells,
   placementCells,
   inBounds,
@@ -72,6 +76,8 @@ const keysUsed = new Set([
   'KeyG',
   'KeyX',
   'KeyB',
+  'KeyH',
+  'KeyP',
   'BracketLeft',
   'BracketRight',
   'KeyE',
@@ -234,6 +240,9 @@ export class Game {
       this.player.y++;
     this.flying = !!this.player.flying;
     this.clock = new WorldClock(saved?.clock);
+    this.wind = new WorldWind(options.seed, saved?.wind);
+    this.hudCollapsed = saved?.hudCollapsed === true;
+    this.signs = this.store.signs = new Signs(saved?.signs);
     this.pendingEdits = new Map();
     this.charges = new Charges(edits, this.store.frame);
     this.writeRequest = null;
@@ -251,6 +260,7 @@ export class Game {
     this.flashlight = saved?.flashlight === true;
     this.wildlife = new Wildlife(this.store, options.seed, this.player, saved?.wildlife);
     this.boats = new Boats(this.store, saved?.boats);
+    this.minecarts = new Minecarts(this.store, saved?.minecarts);
     this.aircraft = new AircraftFleet(this.store, saved?.aircraft);
     this.fires = this.store.fires = new Fires(this.store, saved?.fires);
     this.tools = new FieldTools(this.store, saved?.projectiles);
@@ -315,6 +325,12 @@ export class Game {
           this.lastHud = 0;
           this.save();
         }
+        if (e.code === 'KeyP' && !this.riding()) {
+          const eyes = this.getEye();
+          const animal = this.wildlife.pick(eyes, this.getView(eyes), this.getTarget()?.distance);
+          if (animal) this.wildlife.pester(animal, this.player);
+        }
+        if (e.code === 'KeyH') this.toggleHud();
         if (e.code === 'KeyB') this.extinguish();
         if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
           this.throwPower = clamp(
@@ -362,6 +378,16 @@ export class Game {
     this.listen(canvas, 'mousedown', (e) => {
       if (!this.active || ![0, 2].includes(e.button)) return;
       e.preventDefault();
+      if (
+        !this.riding() &&
+        !this.loading &&
+        this.hotbar[this.slot].action === 'arrow' &&
+        e.button === 2
+      ) {
+        this.bowDraw = performance.now();
+        if (!this.locked) this.drag = { x: e.clientX, y: e.clientY, button: 2, travel: 0 };
+        return;
+      }
       if (this.locked) {
         this.hold = this.act(e.button) ? e.button : null;
         this.lastAction = performance.now() + 160;
@@ -371,6 +397,15 @@ export class Game {
     });
     this.listen(document, 'mouseup', (e) => {
       if (!this.active) return;
+      if (e.button === 2 && this.bowDraw != null) {
+        const elapsed = performance.now() - this.bowDraw;
+        this.bowDraw = this.drag = null;
+        if (!this.loading && !this.riding() && this.hotbar[this.slot].action === 'arrow') {
+          const eyes = this.getEye();
+          this.tools.launch('arrow', eyes, this.getView(eyes), clamp(elapsed / 900, 0, 1));
+        }
+        return;
+      }
       if (this.drag && this.drag.button === e.button) {
         if (this.drag.travel < 5) this.act(e.button);
         this.drag = null;
@@ -404,21 +439,27 @@ export class Game {
   }
 
   riding() {
-    return this.boats?.aboard || this.aircraft?.pilot || this.wildlife?.ridden;
+    return (
+      this.minecarts?.rider || this.boats?.aboard || this.aircraft?.pilot || this.wildlife?.ridden
+    );
   }
 
   interact() {
     const p = this.player;
     let changed;
-    if (this.aircraft.pilot) changed = this.aircraft.interact(p);
+    if (this.minecarts?.rider) changed = this.minecarts.interact(p);
+    else if (this.aircraft.pilot) changed = this.aircraft.interact(p);
     else if (this.boats.aboard) changed = this.boats.interact(p);
     else if (this.wildlife.ridden) changed = this.wildlife.dismount(p);
     else {
       const eyes = this.getEye(),
         view = this.getView(eyes);
-      const horse = this.wildlife.pick(eyes, view, this.getTarget()?.distance);
+      const target = this.getTarget();
+      const mount = this.wildlife.pick(eyes, view, target?.distance);
+      if (!mount && MATERIALS[target?.id]?.sign) return this.openSign(target);
       changed =
-        (horse?.species === 'horse' && this.wildlife.mount(horse, p)) ||
+        (mount && this.wildlife.mount(mount, p)) ||
+        this.minecarts?.interact(p) ||
         this.aircraft.interact(p) ||
         this.boats.interact(p);
     }
@@ -430,6 +471,12 @@ export class Game {
       this.lastHud = 0;
       this.save();
     }
+  }
+
+  openSign(target) {
+    this.editingSign = target;
+    this.pause('sign');
+    return false;
   }
 
   extinguish() {
@@ -455,6 +502,7 @@ export class Game {
     const gain = 0.0024 * clamp(Number(this.options.sensitivity) || 1, 0.5, 2);
     this.player.yaw = (this.player.yaw + (dx || 0) * gain) % (Math.PI * 2);
     this.player.pitch = clamp(this.player.pitch - (dy || 0) * gain, -1.54, 1.54);
+    this.minecarts?.constrainLook(this.player);
   }
 
   start() {
@@ -502,6 +550,10 @@ export class Game {
       thirdPerson: this.thirdPerson,
       flashlight: this.flashlight,
       clock: this.clock.snapshot(),
+      wind: this.wind?.snapshot(),
+      hudCollapsed: this.hudCollapsed,
+      signs: this.signs?.snapshot(),
+      minecarts: this.minecarts?.snapshot(),
       wildlife: this.wildlife.snapshot(),
       boats: this.boats?.snapshot(),
       aircraft: this.aircraft?.snapshot(),
@@ -526,7 +578,7 @@ export class Game {
     this.active = false;
     cancelAnimationFrame(this.frameId);
     this.keys.clear();
-    this.hold = this.drag = null;
+    this.hold = this.drag = this.bowDraw = null;
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     this.save();
     this.options.onPause?.(reason);
@@ -534,6 +586,7 @@ export class Game {
 
   selectSlot(index) {
     if (!Number.isInteger(index)) return;
+    this.bowDraw = null;
     this.slot = ((index % HOTBAR.length) + HOTBAR.length) % HOTBAR.length;
     this.options.onSlot?.(this.slot);
     this.lastHud = 0;
@@ -544,6 +597,12 @@ export class Game {
       return;
     this.hotbar[slot] = MATERIALS[id];
     this.selectSlot(slot);
+    this.save();
+  }
+
+  toggleHud() {
+    this.hudCollapsed = !this.hudCollapsed;
+    this.lastHud = 0;
     this.save();
   }
 
@@ -598,6 +657,7 @@ export class Game {
   switchFrame(origin, x, z, shift) {
     if (!shift) {
       this.boats?.detach();
+      this.minecarts?.leaveForTravel(this.player);
       this.aircraft?.leaveForTravel();
       this.wildlife.releaseRide?.();
     }
@@ -605,11 +665,13 @@ export class Game {
     const boats = this.boats?.snapshot(),
       aircraft = this.aircraft?.snapshot(),
       shots = this.tools?.snapshot();
+    const carts = this.minecarts?.snapshot();
     const previousAircraft = this.aircraft;
     const sparks = this.tools?.sparks;
     this.lastPageCheck = null;
     this.terrain.setOrigin(origin);
     this.fires?.rebase();
+    if (this.minecarts) this.minecarts = new Minecarts(this.store, carts);
     if (this.boats) this.boats = new Boats(this.store, boats);
     if (this.aircraft) {
       this.aircraft = new AircraftFleet(this.store, aircraft);
@@ -761,6 +823,22 @@ export class Game {
       for (let cz = Math.floor(z - HALF_WIDTH); cz <= Math.floor(z + HALF_WIDTH); cz++) {
         for (let cx = Math.floor(x - HALF_WIDTH); cx <= Math.floor(x + HALF_WIDTH); cx++) {
           const material = MATERIALS[this.store.at(cx, cy, cz)];
+          if (material.id === BLOCK.FENCE) {
+            const boxes = fixtureBoxes(material.id, this.store, cx, cy, cz);
+            if (
+              boxes.some(
+                ({ lo, hi }) =>
+                  x + HALF_WIDTH > cx + lo[0] &&
+                  x - HALF_WIDTH < cx + hi[0] &&
+                  y + HEIGHT > cy + lo[1] + CONTACT_EPSILON &&
+                  y < cy + hi[1] - CONTACT_EPSILON &&
+                  z + HALF_WIDTH > cz + lo[2] &&
+                  z - HALF_WIDTH < cz + hi[2],
+              )
+            )
+              return true;
+            continue;
+          }
           if (
             material.solid &&
             overlapsPanel(material, x - cx, z - cz, HALF_WIDTH, y - cy, y + HEIGHT - cy)
@@ -769,7 +847,10 @@ export class Game {
         }
       }
     }
-    return !!(includeAnimals && this.wildlife?.blocksPlayer({ x, y, z }));
+    return !!(
+      includeAnimals &&
+      (this.wildlife?.blocksPlayer({ x, y, z }) || this.minecarts?.blocksPlayer({ x, y, z }))
+    );
   }
 
   move(axis, amount) {
@@ -784,9 +865,11 @@ export class Game {
       from = p[axis];
     p[axis] = from + amount;
     if (!this.collides(p, false)) {
-      if (!this.wildlife?.blocksPlayer(p)) return true;
-      if (axis !== 'y') this.wildlife.pushPlayerStep(p, axis, amount);
-      if (!this.wildlife.blocksPlayer(p)) return true;
+      if (axis !== 'y') {
+        if (this.wildlife?.blocksPlayer(p)) this.wildlife.pushPlayerStep(p, axis, amount);
+        if (this.minecarts?.blocksPlayer(p)) this.minecarts.pushPlayerStep(p, axis, amount);
+      }
+      if (!this.wildlife?.blocksPlayer(p) && !this.minecarts?.blocksPlayer(p)) return true;
     }
     let clear = 0,
       hit = 1;
@@ -806,16 +889,17 @@ export class Game {
     // A mount moves the player directly, outside the walking collision guard.
     // Hold its pose through an unreadable page. Dismount and retry still work.
     if (this.pageRetry && this.riding()) return;
+    this.wind?.advance(dt);
     this.tools?.step(dt, this);
     const wasPiloting = this.aircraft?.pilot;
-    const event = this.aircraft?.update(dt, p, k);
+    const event = this.aircraft?.update(dt, p, k, this.wind, this);
     if (event?.ejected) {
       this.flying = this.grounded = false;
       this.knockback = { x: event.velocity.x, y: 0, z: event.velocity.z };
       this.velocity = event.velocity.y;
       this.options.onNotice?.('Aircraft lost · pilot ejected');
     }
-    const onBoat = this.boats?.step(dt, p, k);
+    const onBoat = this.boats?.step(dt, p, k, this.wind);
     if (!wasPiloting) {
       p.yaw += (Number(k.has('ArrowRight')) - Number(k.has('ArrowLeft'))) * dt * 1.65;
       p.pitch = clamp(
@@ -824,10 +908,11 @@ export class Game {
         1.54,
       );
     }
+    const inCart = this.minecarts?.update(dt, p, k);
     if (this.wildlife?.ridden) this.wildlife.ride(dt, p, k);
     if (this.recoveryDelay > 0) this.recoveryDelay -= dt;
     else if (this.integrity < 100) this.integrity = Math.min(100, this.integrity + 9 * dt);
-    if (wasPiloting || onBoat || this.wildlife?.ridden) {
+    if (inCart || wasPiloting || onBoat || this.wildlife?.ridden) {
       this.running = false;
       this.flying = false;
       if (!event?.ejected) this.velocity = 0;
@@ -914,6 +999,7 @@ export class Game {
   getView(eyes) {
     return (
       this.aircraft?.view(this.thirdPerson) ??
+      this.boats?.view?.(this.player, this.thirdPerson) ??
       cameraView(this.store, eyes, viewBasis(this.player.yaw, this.player.pitch), this.thirdPerson)
     );
   }
@@ -924,6 +1010,8 @@ export class Game {
   }
 
   writeCell(x, y, z, id) {
+    if (this.signs && MATERIALS[this.store.at(x, y, z)]?.sign && !MATERIALS[id]?.sign)
+      this.signs.set(this.store.key(x, y, z), '');
     const relight = this.store.remember(x, y, z, id);
     this.charges.track(x, y, z, id);
     this.fires?.changed(x, y, z, id);
@@ -1000,15 +1088,26 @@ export class Game {
   }
 
   act(button, repeating = false) {
-    if (this.loading || this.aircraft?.pilot || this.boats?.atHelm) return false;
+    if (this.loading) return false;
+    if (this.aircraft?.pilot) return this.aircraft.fire(button);
+    if (this.boats?.atHelm || this.minecarts?.rider) return false;
     const eyes = this.getEye(),
       view = this.getView(eyes);
     const tool = this.hotbar[this.slot];
     const target = pickBlock(this.store, eyes, view, !!fluidInfo(tool.id) || !!tool.boat);
-    if (tool.action && tool.action !== 'fire') {
+    if (target && MATERIALS[target.id].sign && button === 2 && !repeating) {
+      return this.openSign(target);
+    }
+    if (tool.action === 'arrow' && button === 2) return false;
+    if (tool.action && !['fire', 'arrow'].includes(tool.action)) {
       if (repeating) return false;
       if (button === 2) this.tools.launch(tool.action, eyes, view, this.throwPower);
       if (button === 0 && tool.action === 'dynamite') this.tools.place(target);
+      return false;
+    }
+    if (button === 2 && tool.cart) {
+      if (!repeating && this.minecarts.spawn(tool.cart, target, this.player)) this.save();
+      else if (!repeating) this.options.onNotice?.('Place the cart on an empty rail.');
       return false;
     }
     if (button === 2 && (tool.boat || tool.aircraft)) {
@@ -1020,7 +1119,7 @@ export class Game {
       else
         this.options.onNotice?.(
           tool.boat
-            ? 'Aim at open water with room for the hull.'
+            ? 'Choose open water or clear ground with room for the hull.'
             : 'Aim at level, clear ground with room for both wings.',
         );
       return false;
@@ -1058,7 +1157,12 @@ export class Game {
 
   toolHint(tool) {
     if (tool.species) return 'Right-click clear ground to spawn';
-    if (tool.boat) return 'Right-click open water to launch';
+    if (tool.boat) return 'Right-click water or clear ground to launch';
+    if (tool.cart) return 'Right-click a rail to place';
+    if (tool.action === 'arrow')
+      return this.bowDraw == null
+        ? 'Hold right mouse to draw · release to shoot'
+        : `Draw ${Math.min(100, Math.round((performance.now() - this.bowDraw) / 9))}% · release to shoot`;
     if (tool.aircraft) return 'Right-click level ground to spawn';
     if (tool.action === 'fire') return 'Right-click to light · B to extinguish fires in view';
     if (tool.action === 'rocket') return 'Right-click to launch';
@@ -1072,19 +1176,30 @@ export class Game {
   activityHint() {
     if (this.pageRetry && this.riding())
       return 'Waiting for saved terrain · ' + (this.boats.aboard ? 'X to disembark' : 'G to exit');
+    if (this.minecarts?.rider) return this.minecarts.hint(this.player);
     if (this.aircraft.pilot)
-      return 'W/S power · A/D bank · mouse or ↑/↓ pitch · ←/→ rudder · Space brakes · G exit';
-    if (this.wildlife.ridden) return 'Horse · WASD ride · Shift canter · Space jump · G dismount';
+      return (
+        (AIRCRAFT_TYPES[this.aircraft.pilot.type].payload
+          ? 'LMB tracers · RMB ' + AIRCRAFT_TYPES[this.aircraft.pilot.type].payload + ' · '
+          : '') + 'W/S power · A/D bank · mouse or ↑/↓ pitch · ←/→ rudder · Space brakes · G exit'
+      );
+    if (this.wildlife.ridden)
+      return this.wildlife.ridden.species + ' · WASD ride · Shift canter · Space jump · G dismount';
     if (this.boats.aboard) return this.boats.hint(this.player);
-    return this.aircraft.hint(this.player) || this.boats.hint(this.player);
+    return (
+      this.minecarts?.hint(this.player) ||
+      this.aircraft.hint(this.player) ||
+      this.boats.hint(this.player)
+    );
   }
 
   targetLabel(target, animal) {
-    if (animal?.species === 'horse')
+    if (['horse', 'donkey'].includes(animal?.species))
       return this.wildlife.canMount(animal, this.player)
-        ? 'horse · G to ride · click to dismiss'
-        : 'horse · approach on clear ground to ride';
-    if (animal) return animal.species + ' · click to dismiss';
+        ? animal.species + ' · G to ride · P to pester · click to dismiss'
+        : animal.species + ' · approach on clear ground to ride';
+    if (animal) return animal.species + ' · P to pester · click to dismiss';
+    if (MATERIALS[target?.id]?.sign) return 'Sign · G or right-click to write';
     if (target?.id === BLOCK.TNT) return 'TNT · R to prime';
     return target ? MATERIALS[target.id].name : null;
   }
@@ -1138,7 +1253,7 @@ export class Game {
     this.flushEdits();
     const tool = this.hotbar[this.slot];
     const target =
-      this.aircraft.pilot || this.boats.atHelm
+      this.aircraft.pilot || this.boats.atHelm || this.minecarts?.rider
         ? null
         : pickBlock(this.store, eyes, view, !!fluidInfo(tool.id) || !!tool.boat);
     const submerged = sampleFluid(this.store, ...view.eye)?.kind === 'water';
@@ -1158,11 +1273,12 @@ export class Game {
         running: this.running,
         riding: !!this.wildlife.ridden,
         mountYaw: this.wildlife.ridden?.yaw,
-        seatedPose: this.boats.riderPose(this.player),
+        seatedPose: this.minecarts?.riderPose(this.player) ?? this.boats.riderPose(this.player),
         sunlight,
       },
     );
     this.boats.appendMesh(this.actorMesh, view.eye, sunlight);
+    this.minecarts?.appendMesh(this.actorMesh, view.eye, sunlight);
     this.aircraft.appendMesh(this.actorMesh, view.eye, sunlight);
     this.fires.appendMesh(this.actorMesh, view.eye);
     this.tools.appendMesh(this.actorMesh, view.eye, sunlight);
@@ -1184,6 +1300,7 @@ export class Game {
             forward: viewBasis(this.player.yaw, this.player.pitch).forward,
           }
         : null,
+      this.reducedMotion ? null : this.wind,
     );
     if (now - this.lastHud > 120) {
       const { x, y, z, yaw } = this.player;
@@ -1195,6 +1312,11 @@ export class Game {
         y: Math.floor(y + CONTACT_EPSILON),
         heading,
         degrees,
+        time: formatTime(this.clock.minute),
+        wind: this.wind.enabled
+          ? 'Wind toward ' + this.wind.toward + ' ' + this.wind.speed.toFixed(1) + ' m/s'
+          : 'Wind off',
+        collapsed: this.hudCollapsed,
         instruments: pilot && {
           name: AIRCRAFT_TYPES[pilot.type].name,
           speed: Math.round(pilot.speed * 1.944),

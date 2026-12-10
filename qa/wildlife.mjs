@@ -64,20 +64,20 @@ export async function verifyWildlife(browser) {
     const initial = await saved();
     await page.keyboard.press('e');
     const picker = page.getByRole('dialog', { name: 'Material palette' });
-    await picker.getByRole('button', { name: 'Tools', exact: true }).press('Enter');
+    await picker.getByRole('button', { name: 'Wildlife', exact: true }).press('Enter');
     await picker.getByRole('button', { name: 'Equip Spawn dog', exact: true }).press('Enter');
     await page.keyboard.press('e');
     await picker.waitFor({ state: 'hidden' });
     await page.mouse.down({ button: 'right' });
     await page.mouse.up({ button: 'right' });
-    await waitTarget('dog · click to dismiss');
+    await waitTarget('dog · P to pester · click to dismiss');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Return to launcher' }).click();
     const spawned = (await saved()).player.wildlife.placed;
     assert.equal(spawned.length, 1);
     assert.equal(spawned[0].species, 'dog');
     await launch();
-    await waitTarget('dog · click to dismiss');
+    await waitTarget('dog · P to pester · click to dismiss');
     await page.mouse.down({ button: 'left' });
     await waitTarget('Planks');
     // Holding the same click after the animal disappears must preserve the floor.
