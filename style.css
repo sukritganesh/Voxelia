@@ -1108,6 +1108,15 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+#hud-integrity {
+  padding: 7px 10px;
+  color: #ffce7a;
+  background: #252019ef;
+  border: 1px solid #846a41;
+  border-radius: 3px;
+  font: 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
 .hotbar-tools {
   justify-content: center;
   margin-top: 5px;

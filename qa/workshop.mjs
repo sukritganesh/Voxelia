@@ -45,6 +45,7 @@ export async function verifyWorkshop(browser) {
       await page.keyboard.press('e');
       const btn = page.getByRole('button', { name: 'Equip ' + name, exact: true });
       await btn.press('Enter');
+      await page.keyboard.press('e');
       await page.waitForFunction(
         (n) =>
           !document.querySelector('dialog').open &&
@@ -81,6 +82,11 @@ export async function verifyWorkshop(browser) {
     await page.keyboard.press('r');
     await editsAre({ '2048,150,2049': 73 });
     await editsAre({ '2048,150,2049': 0, '2048,149,2049': 0, '2045,149,2049': 12 });
+    await page.waitForFunction(() => {
+      const suit = document.querySelector('#hud-integrity');
+      const z = document.querySelector('#hud-position').textContent.match(/Z (\d+)/);
+      return !suit.hidden && z && Number(z[1]) > 2052;
+    });
     assert.deepEqual(errors, []);
     console.log(
       'Passed two-cell table and furnace placement, reload, removal, and TNT activation.',

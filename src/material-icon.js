@@ -8,6 +8,9 @@ const tiles = {
   sand: ['M1 3h2v.65H1zM5 6h1.5v.65H5z', 'M5 2h2v.7H5zM2 5h1v.7H2z'],
   grass: ['M1 1h2v1H1zM5 5h2v1H5zM0 6h1v1H0z', 'M4 2h2v1H4zM2 6h1v1H2z'],
   leaf: ['M0 1h2v2H1v1H0zM4 3h2v2H4zM2 6h1v2H2z', 'M4 0h2v1H4zM1 4h2v1H1zM6 6h2v1H6z'],
+  willow: ['M0 1h1v4H0zM3 4h1v4H3zM5 0h1v3H5z', 'M1 2h1v3H1zM4 5h1v2H4zM6 1h1v3H6z'],
+  needles: ['M0 1h2v1h2v1H2V2H0zM3 5h2v1h2v1H5V6H3z', 'M4 0h3v1H4zM0 5h2V4h2v1H2v1H0z'],
+  blooms: ['M1 0h1v3H1zM5 1h1v3H5zM2 4h1v3H2z', 'M1 1h2v1H1zM4 5h2v1H4zM6 2h1v1H6z'],
   bark: ['M1 0h1v4H1zM4 3h1v5H4zM7 0h1v6H7z', 'M3 0h1v3H3zM1 5h1v3H1zM6 2h1v4H6z'],
   grain: ['M1 1h6v6H1zM2 2v4h4V2z M3 3h2v2H3z', 'M2 1h4v.5H2zM3 6h3v.5H3z'],
   boards: [
@@ -68,6 +71,10 @@ const texture = {
   [BLOCK.STEEL]: 'steel',
   [BLOCK.CERAMIC_TILE]: 'glazed',
   [BLOCK.MOSS]: 'leaf',
+  [BLOCK.MEADOW_TURF]: 'grass',
+  [BLOCK.PINE_DUFF]: 'needles',
+  [BLOCK.WILLOW_FOLIAGE]: 'willow',
+  [BLOCK.HEATHER]: 'blooms',
 };
 
 function shade(hex, factor) {
@@ -99,7 +106,7 @@ function face(transform, color, pattern, light, cap) {
     '" d="' +
     dark +
     '"/><path fill="' +
-    shade(color, light * 1.14) +
+    shade(pattern === 'blooms' ? '#cb91ac' : color, light * 1.14) +
     '" d="' +
     bright +
     '"/>' +
@@ -139,7 +146,7 @@ export function materialIcon(material) {
       '<path fill="none" stroke="#91a197" stroke-dasharray="2 2" d="m16 2 14 7v14l-14 7-14-7V9z"/>';
   else if (!art) {
     const pattern = texture[id] || 'stone';
-    const cap = id === BLOCK.GRASS ? color : null;
+    const cap = id === BLOCK.GRASS || id === BLOCK.MEADOW_TURF ? color : null;
     const side = cap ? '#916f4b' : color;
     const end = id === BLOCK.WOOD || id === BLOCK.BIRCH_WOOD;
     const endColor = id === BLOCK.BIRCH_WOOD ? '#c8a573' : '#b09369';

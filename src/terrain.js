@@ -1,5 +1,6 @@
 import { FLUID_BLOCKS, FLUID_MATERIALS } from './fluid-catalog.js';
 import { WORKSHOP_BLOCKS, WORKSHOP_MATERIALS } from './workshop-catalog.js';
+import { OUTDOOR_BLOCKS, OUTDOOR_MATERIALS } from './outdoor-catalog.js';
 import { CoordinateFrame, floorDiv, LEGACY_HEIGHT, LEGACY_SIZE } from './world-coordinates.js';
 export { WORLD_EXTENT } from './world-coordinates.js';
 
@@ -47,6 +48,7 @@ export const BLOCK = Object.freeze({
   MOSS: 30,
   ...FLUID_BLOCKS,
   ...WORKSHOP_BLOCKS,
+  ...OUTDOOR_BLOCKS,
 });
 
 function material(id, name, color, solid = true, object = false, transparent = false) {
@@ -87,6 +89,7 @@ export const MATERIALS = Object.freeze([
   material(BLOCK.MOSS, 'Mossy stone', '#819061'),
   ...FLUID_MATERIALS,
   ...WORKSHOP_MATERIALS,
+  ...OUTDOOR_MATERIALS,
 ]);
 
 // Derived flow levels and companion cells belong to the world, never the palette.

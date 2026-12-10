@@ -103,15 +103,15 @@ export class ShadowVolume {
 export const shadowGLSL = `
 uniform sampler2D occupancy;
 uniform vec3 shadowOrigin;
-float sunVisibility(vec3 surface) {
-  vec3 p = surface - shadowOrigin + sunlight * .015;
+float skyVisibility(vec3 surface, vec3 direction) {
+  vec3 p = surface - shadowOrigin + direction * .015;
   vec3 edge = min(p, ${EDGE}. - p);
   float edgeFade = smoothstep(0., 5., min(edge.x, min(edge.y, edge.z)));
   if (edgeFade <= 0.) return 1.;
   vec3 cell = floor(p);
-  vec3 delta = 1. / max(abs(sunlight),vec3(.000001));
-  vec3 next = abs(cell + step(vec3(0.), sunlight) - p) * delta;
-  next = mix(vec3(1.e6), next, step(vec3(.000001),abs(sunlight)));
+  vec3 delta = 1. / max(abs(direction),vec3(.000001));
+  vec3 next = abs(cell + step(vec3(0.), direction) - p) * delta;
+  next = mix(vec3(1.e6), next, step(vec3(.000001),abs(direction)));
   float distanceAlongRay = 0.;
   for (int i = 0; i < 36; ++i) {
     vec2 tile = vec2(mod(cell.y, ${TILES}.), floor(cell.y / ${TILES}.));
@@ -119,11 +119,11 @@ float sunVisibility(vec3 surface) {
     if (texture2D(occupancy, atlasUV).r > .5)
       return 1. - edgeFade * (1. - smoothstep(12., 18., distanceAlongRay));
     if (next.x < next.y && next.x < next.z) {
-      distanceAlongRay = next.x; next.x += delta.x; cell.x += sign(sunlight.x);
+      distanceAlongRay = next.x; next.x += delta.x; cell.x += sign(direction.x);
     } else if (next.y < next.z) {
-      distanceAlongRay = next.y; next.y += delta.y; cell.y += sign(sunlight.y);
+      distanceAlongRay = next.y; next.y += delta.y; cell.y += sign(direction.y);
     } else {
-      distanceAlongRay = next.z; next.z += delta.z; cell.z += sign(sunlight.z);
+      distanceAlongRay = next.z; next.z += delta.z; cell.z += sign(direction.z);
     }
     if (distanceAlongRay >= 18. || any(lessThan(cell,vec3(0.))) || any(greaterThanEqual(cell,vec3(${EDGE}.)))) break;
   }

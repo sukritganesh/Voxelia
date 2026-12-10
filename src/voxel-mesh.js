@@ -8,6 +8,15 @@ const AREA = N * N;
 const address = (x, y, z) => (x & (N - 1)) + N * (z & (N - 1)) + AREA * y;
 const chunkId = (cx, cz) => cx + ',' + cz;
 
+// Keep a tiny emitter index on the edit chunk itself. Prepared travel windows
+// and exact-coordinate rebases then carry the index together with the blocks.
+function setChange(changes, index, id) {
+  changes.set(index, id);
+  const radius = MATERIALS[id]?.light?.radius;
+  if (radius) (changes.lamps ??= new Map()).set(index, radius);
+  else changes.lamps?.delete(index);
+}
+
 // Keep only the nearby generated columns. Edits use exact absolute chunk keys
 // and a small integer within each chunk, including at the far edge of the world.
 export class BlockStore {
@@ -45,7 +54,7 @@ export class BlockStore {
       if (x < min || x >= max || z < min || z >= max || y >= this.height) continue;
       const region = chunkId(floorDiv(x, 16n), floorDiv(z, 16n));
       if (!this.edits.has(region)) this.edits.set(region, new Map());
-      this.edits.get(region).set(address(Number(x & 15n), y, Number(z & 15n)), id);
+      setChange(this.edits.get(region), address(Number(x & 15n), y, Number(z & 15n)), id);
     }
     // When walking into an adjacent save region most loaded data overlaps.
     // Retain its meshes and notify the renderer only of actual block changes.
@@ -78,12 +87,21 @@ export class BlockStore {
     const key = this.frame?.chunkKey(cx, cz) ?? chunkId(cx, cz);
     let changes = this.edits.get(key);
     if (!changes) this.edits.set(key, (changes = new Map()));
-    changes.set(address(x, y, z), id);
+    const index = address(x, y, z);
     const chunk = this.chunks.get(chunkId(cx, cz));
+    const before = changes.get(index) ?? chunk?.at(index);
+    setChange(changes, index, id);
     if (chunk) {
       chunk.changes = changes;
       chunk.maxY = Math.max(chunk.maxY, y);
     }
+    // Flow and plant edits generally do not block light. Rebuild the local
+    // light field only if its sources or the accessible air actually changed.
+    return (
+      before === undefined ||
+      occludes[before] !== occludes[id] ||
+      MATERIALS[before].light?.radius !== MATERIALS[id].light?.radius
+    );
   }
 
   *editedCells(cx, cz) {

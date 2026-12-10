@@ -10,18 +10,23 @@ in its terminal to stop it. The game needs a WebGL-capable desktop browser,
 keyboard, and mouse. All game files are included and work offline.
 
 Choose Lake Tahoe Basin to explore a surveyed landscape. Press M to open the
-world atlas, visit landmarks or travel by exact X and Z coordinates.
+world atlas. Drag to pan, scroll to zoom, or save a named point of interest.
+Visit a landmark or travel by exact X and Z coordinates.
 Create world generates a new 10^20 x 2048 x 10^20 metre world. The procedural
 presets let you choose the height of the shoreline above the world floor.
 Classic worlds keep their original geography.
 
-Use W, A, S, D to move, the
-mouse to look, Space to jump, and F to fly. Left-click to break a block and
+Use W, A, S, D to move, the mouse to look, Space to jump, and F to fly.
+Settings has a flight speed slider from 2 to 80 m/s. Press L for a flashlight.
+Left-click to break a block and
 right-click to place one. Use 1–9 or the mouse wheel to select a hotbar slot.
-Press E to equip a material, furniture, or a tool. Spawn animals by right-clicking
+Press E to equip materials in multiple slots, then E again to return to play.
+Look under Plants for vegetation and Lighting for campfires, torches and
+wall-mounted oil lamps. Spawn animals by right-clicking
 clear ground with their tool. Left-click an animal to dismiss it. Liquid tools
 place sources with right-click and remove them with left-click. Place TNT and
-press R while aiming at it to start its countdown.
+press R while aiming at it to start its countdown. A nearby blast pushes the
+surveyor and damages the suit. Cover reduces the impact. The suit recharges.
 Hold Shift while walking to sprint. Press V to see the surveyor jump or glide.
 Hold Space while swimming into a one-block bank to climb out.
 Press Esc for the pause menu, Settings, and Field guide. The world clock in

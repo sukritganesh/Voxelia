@@ -71,6 +71,10 @@ export async function verifySandbox(browser) {
     const url = process.env.VOXELIA_URL || 'http://127.0.0.1:4173';
     await preparePool(page, url);
     await testBank(page);
+    await page.keyboard.press('l');
+    await page.waitForFunction(() =>
+      document.querySelector('#hud-mode').textContent.includes('FLASHLIGHT'),
+    );
     const fps = page.locator('#hud-fps');
     assert.match(await fps.innerText(), /\d+ FPS/);
     const rect = await fps.boundingBox();
@@ -86,6 +90,19 @@ export async function verifySandbox(browser) {
     await page.keyboard.press('3');
     await palette.getByRole('searchbox', { name: 'Search materials' }).fill('basalt');
     await palette.getByRole('button', { name: 'Equip Basalt', exact: true }).click();
+    assert.equal(
+      await palette.getByRole('button', { name: 'Slot 3, Basalt' }).getAttribute('aria-pressed'),
+      'true',
+    );
+    await page.keyboard.press('4');
+    await palette.getByRole('searchbox').fill('sandstone');
+    await palette.getByRole('button', { name: 'Equip Sandstone', exact: true }).click();
+    assert.equal(
+      await palette.getByRole('button', { name: 'Slot 4, Sandstone' }).getAttribute('aria-pressed'),
+      'true',
+    );
+    await page.keyboard.press('3');
+    await page.keyboard.press('e');
     await page.waitForFunction(
       () =>
         !document.querySelector('dialog').open &&
@@ -95,6 +112,7 @@ export async function verifySandbox(browser) {
     await page.getByRole('button', { name: 'Material palette', exact: true }).click();
     await palette.waitFor();
     await palette.getByRole('button', { name: 'Equip Basalt', exact: true }).click();
+    await palette.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('dialog', { name: 'World paused' }).waitFor();
     await page.getByRole('button', { name: 'Settings', exact: true }).last().click();
     const quality = page.getByLabel('Graphics quality');
@@ -102,12 +120,20 @@ export async function verifySandbox(browser) {
     assert.equal(await quality.inputValue(), 'performance');
     await quality.selectOption('high');
     assert.equal(await quality.inputValue(), 'high');
+    const speed = page.getByRole('slider', { name: 'Flight speed' });
+    assert.equal(await speed.inputValue(), '11');
+    await speed.press('End');
+    assert.equal(await speed.getAttribute('aria-valuetext'), '80 metres per second');
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('button', { name: 'Resume world' }).click();
     await page.waitForFunction(() => !document.querySelector('dialog').open);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Return to launcher' }).click();
     await page.reload();
+    assert.equal(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('voxelia.settings')).flightSpeed),
+      80,
+    );
     await page.waitForFunction(
       () => document.querySelector('#world-title').textContent === 'Pool test',
     );
@@ -120,6 +146,11 @@ export async function verifySandbox(browser) {
     assert.equal(
       await page.locator('.hot-slot.active').getAttribute('aria-label'),
       'Slot 3, Basalt',
+    );
+    assert.match(await page.locator('#hud-mode').textContent(), /FLASHLIGHT/);
+    await page.keyboard.press('l');
+    await page.waitForFunction(
+      () => !document.querySelector('#hud-mode').textContent.includes('FLASHLIGHT'),
     );
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Return to launcher' }).click();

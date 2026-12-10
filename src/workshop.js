@@ -1,4 +1,6 @@
 import { BLOCK, MATERIALS, WORLD_HEIGHT, WORLD_SIZE } from './terrain.js';
+import { FLOOR_SUPPORT, WALL_SUPPORTS } from './outdoor-catalog.js';
+import { addOutdoorModels } from './outdoor-models.js';
 
 // Boxes use sixteenth-metres in the unrotated cell, with the front toward -Z.
 // The upper furnace and far table half mesh independently across chunk seams.
@@ -8,6 +10,7 @@ function model(name, design) {
   design((material, x, y, z, w, h, d) => boxes.push({ material, x, y, z, w, h, d }));
   models[name] = boxes;
 }
+addOutdoorModels(model);
 model('anvil', (b) => {
   b('BASALT', 3, 0, 3, 10, 2, 10);
   b('STEEL', 4, 2, 4, 8, 2, 8);
@@ -103,9 +106,39 @@ export function objectCells(x, y, z, id) {
   if (other) cells.push({ x: x + other[0], y: y + other[1], z: z + other[2], id: other[3] });
   return cells;
 }
-export function placementCells(x, y, z, id, yaw) {
+export function placementCells(x, y, z, id, yaw, target) {
+  // The clicked face selects the attachment, irrespective of viewing angle.
+  if (id === BLOCK.TORCH || id === BLOCK.OIL_LAMP || id === BLOCK.CAMPFIRE) {
+    if (!target) return [];
+    if (target.y === y - 1 && target.x === x && target.z === z && id !== BLOCK.OIL_LAMP)
+      return [{ x, y, z, id }];
+    const turn = WALL_SUPPORTS.findIndex(
+      ([dx, dy, dz]) => target.x === x + dx && target.y === y + dy && target.z === z + dz,
+    );
+    if (turn < 0 || id === BLOCK.CAMPFIRE) return [];
+    const base = id === BLOCK.TORCH ? BLOCK.WALL_TORCH : BLOCK.OIL_LAMP;
+    return [{ x, y, z, id: base + turn }];
+  }
+  if (MATERIALS[id].support) return [{ x, y, z, id }];
   const rotation = (Math.round(yaw / (Math.PI / 2)) + 2 + 4) % 4;
   return objectCells(x, y, z, MATERIALS[id].fixture ? id + rotation : id);
+}
+
+export function supportsAttachment(id) {
+  const m = MATERIALS[id];
+  return !!m?.solid && !m.fixture;
+}
+
+// Only the five face-adjacent cells can lose an attachment when a block breaks.
+const supports = [FLOOR_SUPPORT, ...WALL_SUPPORTS];
+export function* attachedCells(store, x, y, z) {
+  for (const offset of supports) {
+    const nx = x - offset[0],
+      ny = y - offset[1],
+      nz = z - offset[2];
+    const id = store.at(nx, ny, nz);
+    if (MATERIALS[id]?.support === offset) yield { x: nx, y: ny, z: nz, id };
+  }
 }
 export function inBounds({ x, y, z }, store) {
   if (store?.contains) return store.contains(x, y, z);

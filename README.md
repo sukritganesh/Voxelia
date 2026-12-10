@@ -8,6 +8,8 @@ A single-player voxel sandbox for the desktop browser. Explore river valleys, cl
 
 Download Voxelia v0.4.0 for Linux. Choose **amd64** for an x86-64 Intel or AMD PC, or **arm64** for 64-bit ARM. Both launchers include the Lake Tahoe survey and open the game in your desktop browser. [Voxelia v0.4.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.4.0)
 
+For the night lighting, expanded atlas and flight controls in the v0.5.0 preview, run this branch from source or build its Linux archives using the instructions below.
+
 For an x86-64 PC, run these commands in your download directory.
 
 ```sh
@@ -30,7 +32,9 @@ Open [Voxelia on your computer](http://127.0.0.1:4173). Select **Lake Tahoe Basi
 
 ### Explore Lake Tahoe
 
-Press **M** to open the world atlas, select a landmark on the relief map, and choose **Travel here**. Start at the overlook above Emerald Bay, walk the shore at Sand Harbor, or visit Freel Peak to look back across the basin. The same panel accepts exact signed X and Z coordinates for travel anywhere in an expanded world.
+Press **M** to open the world atlas, select a landmark on the relief map, and choose **Travel here**. Start at the overlook above Emerald Bay, walk the shore at Sand Harbor, or visit Freel Peak to look back across the basin. Drag to pan and scroll to zoom. The map also supports arrow keys and zoom buttons. Choose **My position**, click a destination, or enter exact X and Z coordinates. Name a point and press **Save point** to keep it in that world’s atlas. Select a saved point to travel, rename it or remove it. Procedural worlds have a coordinate grid for marking your builds.
+
+![World atlas with a saved camp on Tahoe’s west shore](docs/images/world-atlas.webp)
 
 The mapped area is roughly 49 × 78 km, including the entire Lake Tahoe watershed and the Upper Truckee headwaters. A 32 m regional elevation grid, 4 m airborne lidar inset around Emerald Bay, and multibeam sonar supply the shape of the basin. The deepest modeled water column is 499 m. Voxel trees and surface materials are generated. Beyond the survey, the terrain transitions into the seeded world. The height grids ship with the game and load when you enter a Tahoe world. [Data sources, coverage and accuracy](docs/tahoe-survey.md)
 
@@ -49,6 +53,7 @@ Cats pause to look around, dogs wag their tails, and sheep dip their heads to gr
 | Jump or swim up | Space |
 | Sprint | Shift while walking |
 | Toggle creative flight | F |
+| Toggle the flashlight | L |
 | Ascend or descend in flight | Space or Shift |
 | Break or place a block | Left or right mouse button |
 | Dismiss the animal under the crosshair | Left mouse button |
@@ -62,11 +67,21 @@ Cats pause to look around, dogs wag their tails, and sheep dip their heads to gr
 
 Aim the crosshair at a block within seven metres. The outline shows the block you can break or attach another material to. To climb a one-block bank from the water, swim toward it while holding **Space**. If the browser declines mouse capture, drag to look or use the arrow keys.
 
-Press **E**, choose one of the nine hotbar slots, then click a material to equip it. Search by name or filter by category. Under **Tools**, equip a cat, dog, or sheep and right-click a clear patch of ground. Each animal gets a coat from its species’ palette. Left-click an animal to make it disappear.
+Press **E**, choose one of the nine hotbar slots, then click a material to equip it. Switch slots and equip as many materials as you like. Press **E**, **Esc**, or **Done** to close the palette. Search by name or filter by category. Under **Tools**, equip a cat, dog, or sheep and right-click a clear patch of ground. Each animal gets a coat from its species’ palette. Left-click an animal to make it disappear.
+
+Flight speed is adjustable from 2 to 80 metres per second in **Settings → Flight speed**. The default is 11 m/s. This preference applies across worlds.
+
+### Light a campsite
+
+Press **L** for a steady forward beam in either camera view. Under **E → Lighting**, place a torch on the ground or a wall, a campfire on the ground, or a brighter oil lamp on a wall. Nearby surfaces pick up warm light, and solid walls block its spread. At night, moonlight gives unlit terrain a cool cast.
+
+Under **Plants**, build with meadow turf, pine duff, willow foliage and flowering heather. Right-click the ground to plant an individual mountain lupine, California poppy, stand of cattails or pine sapling.
+
+![Campfire, planted flowers and an oil lamp above Emerald Bay at night](docs/images/emerald-bay-camp.webp)
 
 ### Build a workshop
 
-Under **Furniture**, choose an anvil, outhouse toilet, wood-fired furnace, wooden chair, or wooden table. Face the direction you want to build. The furnace needs two clear cells vertically, and the table needs two horizontally. Breaking either half removes the whole piece. To clear space with TNT, place it, aim at it, and press **R**. The striped block flashes briefly before clearing nearby blocks. Adjacent TNT starts its own countdown.
+Under **Furniture**, choose an anvil, outhouse toilet, wood-fired furnace, wooden chair, or wooden table. Face the direction you want to build. The furnace needs two clear cells vertically, and the table needs two horizontally. Breaking either half removes the whole piece. To clear space with TNT, place it, aim at it, and press **R**. The striped block flashes briefly before clearing nearby blocks. Neighboring charges chain together. Nearby blasts launch the player and damage the suit. Grouped charges widen the crater, successive pushes add together, and solid cover dampens the impact. Suit integrity recovers after four seconds without a hit. Sprint becomes available again at 25% integrity.
 
 ![Anvil, outhouse toilet, lit furnace, chair and table built beside a river at dusk](docs/images/riverside-workshop.webp)
 
@@ -86,7 +101,7 @@ In a world, open **Esc → Settings → World clock**. Set dawn, day, dusk and n
 
 ## Saves
 
-Voxelia saves block edits, liquids, placed and dismissed animals, the world clock, player position, camera mode, and hotbar assignments per world. Worlds created with v0.1.0 open with their original blocks and the default hotbar. Open the same local address in the same browser profile to continue. Clearing site data deletes those saves. If the browser denies access to local storage, the launcher indicates that worlds are available only for the current session.
+Voxelia saves block edits, liquids, placed and dismissed animals, the world clock, player position, camera mode, hotbar assignments, flashlight state and your atlas points per world. Worlds created with v0.1.0 open with their original blocks and the default hotbar. Open the same local address in the same browser profile to continue. Clearing site data deletes those saves. If the browser denies access to local storage, the launcher indicates that worlds are available only for the current session.
 
 ## The challenge
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { verifyWorkshop } from './workshop.mjs';
+import { verifyGardenLights } from './garden-lights.mjs';
 import { verifyWorldClock } from './clock.mjs';
 import { verifyWildlife } from './wildlife.mjs';
 import { verifyFluids } from './fluids.mjs';
@@ -99,6 +100,7 @@ try {
   await palette.waitFor();
   await page.keyboard.press('4');
   await palette.getByRole('button', { name: 'Equip Copper plate', exact: true }).press('Enter');
+  await page.keyboard.press('e');
   await palette.waitFor({ state: 'hidden' });
   const pillar = [
     ['2', 'Stone', 3],
@@ -152,6 +154,7 @@ try {
   await context.close();
   await verifySandbox(browser);
   await verifyWorkshop(browser);
+  await verifyGardenLights(browser);
   await verifyWildlife(browser);
   await verifyFluids(browser);
   await verifyWorldClock(browser);

@@ -34,8 +34,13 @@ const groups = {
     BLOCK.CERAMIC_TILE,
   ],
   Furniture: [BLOCK.ANVIL, BLOCK.PRIVY, BLOCK.FURNACE, BLOCK.CHAIR, BLOCK.TABLE],
+  Lighting: [BLOCK.TORCH, BLOCK.CAMPFIRE, BLOCK.OIL_LAMP],
   Tools: [BLOCK.WATER, BLOCK.LAVA, BLOCK.TNT, BLOCK.SPAWN_CAT, BLOCK.SPAWN_DOG, BLOCK.SPAWN_SHEEP],
-  Plants: [BLOCK.LEAVES, BLOCK.FERN, BLOCK.FLOWER, BLOCK.SCRUB],
+  Plants: [
+    BLOCK.LEAVES, BLOCK.FERN, BLOCK.FLOWER, BLOCK.SCRUB,
+    BLOCK.MEADOW_TURF, BLOCK.PINE_DUFF, BLOCK.WILLOW_FOLIAGE, BLOCK.HEATHER,
+    BLOCK.LUPINE, BLOCK.POPPY, BLOCK.CATTAILS, BLOCK.PINE_SAPLING,
+  ],
 };
 
 // The picker reads a snapshot of the nine slots. Only an explicit material
@@ -52,7 +57,8 @@ export function mountMaterialPicker(container, { slots, slot, onSlot, onEquip, o
     <div class="palette-grid" role="group" aria-label="Available materials"></div>
     <div class="palette-footer"><p class="field-title">Hotbar</p>
       <div class="palette-slots" role="group" aria-label="Choose hotbar slot"></div>
-      <p class="palette-instruction" aria-live="polite"></p>
+      <div class="palette-actions"><p class="palette-instruction" aria-live="polite"></p>
+        <button type="button" class="btn primary palette-done">Done</button></div>
     </div>`;
   container.replaceChildren(panel);
   const filters = panel.querySelector('.palette-filters');
@@ -60,6 +66,7 @@ export function mountMaterialPicker(container, { slots, slot, onSlot, onEquip, o
   const grid = panel.querySelector('.palette-grid');
   const bar = panel.querySelector('.palette-slots');
   const instruction = panel.querySelector('.palette-instruction');
+  panel.querySelector('.palette-done').onclick = onClose;
   let group = 'All';
 
   for (const label of ['All', ...Object.keys(groups)]) {
@@ -92,7 +99,14 @@ export function mountMaterialPicker(container, { slots, slot, onSlot, onEquip, o
   }
   grid.onclick = (event) => {
     const button = event.target.closest('button[data-material]');
-    if (button) onEquip(Number(button.dataset.material), slot);
+    if (!button) return;
+    const id = Number(button.dataset.material);
+    slots[slot] = id;
+    onEquip(id, slot);
+    paintSlot(bar.children[slot], slot);
+    for (const card of grid.querySelectorAll('button'))
+      card.setAttribute('aria-pressed', String(card === button));
+    instruction.textContent = `${MATERIALS[id].name} equipped in slot ${slot + 1}.`;
   };
 
   function selectSlot(index) {
@@ -107,15 +121,18 @@ export function mountMaterialPicker(container, { slots, slot, onSlot, onEquip, o
   function updateInstruction() {
     instruction.textContent = `Choose a material to equip in slot ${slot + 1}.`;
   }
-  slots.forEach((id, index) => {
-    const material = MATERIALS[id];
+  function paintSlot(button, index) {
+    const material = MATERIALS[slots[index]];
+    button.setAttribute('aria-label', `Slot ${index + 1}, ${material.name}`);
+    button.title = `${index + 1} · ${material.name}`;
+    button.innerHTML = `<small>${index + 1}</small>${materialIcon(material)}`;
+  }
+  slots.forEach((_, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'palette-slot';
-    button.setAttribute('aria-label', `Slot ${index + 1}, ${material.name}`);
     button.setAttribute('aria-pressed', String(index === slot));
-    button.title = `${index + 1} · ${material.name}`;
-    button.innerHTML = `<small>${index + 1}</small>${materialIcon(material)}`;
+    paintSlot(button, index);
     button.onclick = () => selectSlot(index);
     bar.append(button);
   });

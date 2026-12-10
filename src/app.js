@@ -3,12 +3,12 @@ import { icon } from './icons.js';
 import { renderDiorama } from './diorama.js';
 import { drawThumbnail } from './thumbnail.js';
 import { openWorldStorage } from './storage.js';
-import { Game } from './game.js';
+import { Game, flightSpeed, FLIGHT_SPEED } from './game.js';
 import { MATERIALS, MIN_SEA_LEVEL, MAX_SEA_LEVEL, SEA_LEVEL } from './terrain.js';
 import { materialIcon } from './material-icon.js';
 import { mountMaterialPicker } from './material-picker.js';
 import { loadTahoeSurvey, TAHOE_SEA_LEVEL, TAHOE_DATUM, TAHOE_BOUNDS } from './tahoe-terrain.js';
-import { mountSurveyPlate, mountTravelPanel } from './world-atlas.js';
+import { mountSurveyPlate, mountSurveyPreview, mountTravelPanel } from './world-atlas.js';
 
 const $ = (selector) => document.querySelector(selector);
 const presets = {
@@ -68,7 +68,13 @@ function writePreference(key, value) {
   }
 }
 const settings = Object.assign(
-  { coordinates: true, fps: true, sensitivity: 1, quality: 'balanced' },
+  {
+    coordinates: true,
+    fps: true,
+    sensitivity: 1,
+    flightSpeed: FLIGHT_SPEED.default,
+    quality: 'balanced',
+  },
   readPreference('settings', {}),
 );
 let worlds = [...starters],
@@ -78,6 +84,7 @@ let worlds = [...starters],
   activeWorld;
 let paletteFromPause = false;
 let atlasFromPause = false;
+let disposeAtlas;
 let leaving = false;
 let modalKind = '',
   noticeTimer,
@@ -149,9 +156,11 @@ function select(world) {
   renderPreview();
 }
 function openModal(kind, html, label) {
+  disposeAtlas?.();
+  disposeAtlas = null;
   modalKind = kind;
   dialog.classList.toggle('preview-dialog', kind === 'preview');
-  dialog.classList.toggle('travel-dialog', kind === 'travel' && activeWorld?.preset === 'tahoe');
+  dialog.classList.toggle('travel-dialog', kind === 'travel');
   content.innerHTML = html;
   dialog.setAttribute('aria-label', label);
   if (!dialog.open) dialog.showModal();
@@ -272,6 +281,7 @@ const controls = [
   ['Jump / swim up', ['Space']],
   ['Sprint', ['Shift']],
   ['Toggle flight', ['F']],
+  ['Toggle flashlight', ['L']],
   ['Fly up / down', ['Space', '/', 'Shift']],
   ['Break block', ['LMB']],
   ['Place material / spawn animal', ['RMB']],
@@ -305,13 +315,14 @@ function showGuide(tab = 'controls') {
 function showSettings() {
   openModal(
     'settings',
-    `<h2>Settings</h2><div class="field"><label for="graphics-quality">Graphics quality</label><select id="graphics-quality" aria-describedby="graphics-help"><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High · Ray-traced sunlight</option></select><p class="graphics-help" id="graphics-help"></p></div><label class="setting-row">Show coordinates<input type="checkbox" id="pref-coords"></label><label class="setting-row">Show frame rate<input type="checkbox" id="pref-fps"></label><div class="field"><label for="sensitivity">Mouse sensitivity <span class="settings-value" id="sens-value"></span></label><input id="sensitivity" type="range" min="0.5" max="2" step="0.1"></div>${game ? '<div id="world-clock-settings"></div>' : ''}<div class="form-actions"><button class="btn primary" id="done-settings">Done</button></div>`,
+    `<h2>Settings</h2><div class="field"><label for="graphics-quality">Graphics quality</label><select id="graphics-quality" aria-describedby="graphics-help"><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="high">High · Ray-traced sunlight</option></select><p class="graphics-help" id="graphics-help"></p></div><label class="setting-row">Show coordinates<input type="checkbox" id="pref-coords"></label><label class="setting-row">Show frame rate<input type="checkbox" id="pref-fps"></label><div class="field"><label for="sensitivity">Mouse sensitivity <span class="settings-value" id="sens-value"></span></label><input id="sensitivity" type="range" min="0.5" max="2" step="0.1"></div><div class="field"><label for="flight-speed">Flight speed <span class="settings-value" id="flight-value" aria-hidden="true"></span></label><input id="flight-speed" type="range" min="${FLIGHT_SPEED.min}" max="${FLIGHT_SPEED.max}" step="1"></div>${game ? '<div id="world-clock-settings"></div>' : ''}<div class="form-actions"><button class="btn primary" id="done-settings">Done</button></div>`,
     'Settings',
   );
   if (game) mountClockPanel($('#world-clock-settings'), game.clock, () => game.save());
   const coords = $('#pref-coords'),
     fps = $('#pref-fps'),
-    sensitivity = $('#sensitivity');
+    sensitivity = $('#sensitivity'),
+    flight = $('#flight-speed');
   const quality = $('#graphics-quality');
   const descriptions = {
     performance: 'Lower resolution and a shorter view distance for slower graphics hardware.',
@@ -334,17 +345,24 @@ function showSettings() {
   coords.checked = settings.coordinates;
   fps.checked = settings.fps;
   sensitivity.value = settings.sensitivity;
+  flight.value = flightSpeed(settings.flightSpeed);
   const apply = () => {
     Object.assign(settings, {
       coordinates: coords.checked,
       fps: fps.checked,
       sensitivity: Number(sensitivity.value),
+      flightSpeed: flightSpeed(Number(flight.value)),
     });
     $('#sens-value').textContent = settings.sensitivity.toFixed(1) + '×';
     writePreference('settings', settings);
-    if (game) game.options.sensitivity = settings.sensitivity;
+    $('#flight-value').textContent = settings.flightSpeed + ' m/s';
+    flight.setAttribute('aria-valuetext', settings.flightSpeed + ' metres per second');
+    if (game) {
+      game.options.sensitivity = settings.sensitivity;
+      game.options.flightSpeed = settings.flightSpeed;
+    }
   };
-  coords.onchange = fps.onchange = sensitivity.oninput = apply;
+  coords.onchange = fps.onchange = sensitivity.oninput = flight.oninput = apply;
   apply();
   $('#done-settings').onclick = dismiss;
 }
@@ -355,7 +373,7 @@ function showPreview() {
       '<div id="large-survey" class="enlarged-survey"></div>',
       'Lake Tahoe relief map',
     );
-    mountSurveyPlate($('#large-survey'));
+    disposeAtlas = mountSurveyPreview($('#large-survey'));
     return;
   }
   openModal(
@@ -404,9 +422,16 @@ function updateHud(hud) {
   }
   $('#hud-fps').hidden = !settings.fps;
   $('#hud-fps').textContent = `${hud.fps ?? '—'} FPS`;
+  $('#hud-integrity').hidden = hud.integrity >= 100;
+  $('#hud-integrity').textContent =
+    `Suit ${hud.integrity}%${hud.integrity < 25 ? ' · sprint recharging' : ''}`;
   $('#view-label').textContent = hud.thirdPerson ? 'First person' : 'Third person';
   $('#hud-position').textContent = info.join(' · ');
-  $('#hud-mode').textContent = [hud.flying ? 'FLIGHT' : '', hud.target]
+  $('#hud-mode').textContent = [
+    hud.flying ? 'FLIGHT' : '',
+    hud.flashlight ? 'FLASHLIGHT' : '',
+    hud.target,
+  ]
     .filter(Boolean)
     .join('  /  ');
 }
@@ -420,7 +445,6 @@ function showMaterials(fromPause = false) {
     onEquip: (id, slot) => {
       game.equip(id, slot);
       renderHotbar();
-      dismiss();
     },
     onClose: dismiss,
   });
@@ -442,9 +466,11 @@ function showPause() {
 function showAtlas(fromPause = false) {
   atlasFromPause = fromPause;
   openModal('travel', '', 'World atlas');
-  mountTravelPanel(content, game, activeWorld.preset, resumeGame);
+  disposeAtlas = mountTravelPanel(content, game, activeWorld, store, resumeGame);
 }
 function resumeGame() {
+  disposeAtlas?.();
+  disposeAtlas = null;
   dialog.close();
   modalKind = '';
   game?.resume();
@@ -497,6 +523,7 @@ async function launch() {
     $('#hud-world').textContent = world.name;
     $('#hud-position').textContent = '';
     $('#hud-mode').textContent = '';
+    $('#hud-integrity').hidden = true;
     $('#launcher').hidden = true;
     $('#play-screen').hidden = false;
     $('#hud-fps').hidden = !settings.fps;
@@ -513,6 +540,7 @@ async function launch() {
       survey,
       ...session,
       sensitivity: settings.sensitivity,
+      flightSpeed: flightSpeed(settings.flightSpeed),
       quality: settings.quality,
       onHud: updateHud,
       onSlot: selectSlot,
@@ -581,6 +609,12 @@ $('#hud-palette').onclick = () => game?.pause('materials');
 $('#hud-atlas').onclick = () => game?.pause('atlas');
 $('#hud-view').onclick = () => game?.toggleView();
 $('#close-dialog').onclick = dismiss;
+dialog.addEventListener('close', () => {
+  if (!dialog.open) {
+    disposeAtlas?.();
+    disposeAtlas = null;
+  }
+});
 dialog.addEventListener('cancel', (e) => {
   e.preventDefault();
   dismiss();
