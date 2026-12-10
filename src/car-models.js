@@ -27,12 +27,23 @@ function body(type, t, paintHex) {
   const tall = bus || van,
     belt = tall ? h * 0.48 : h * 0.62;
   const bottom = tall || pickup || type === 'suv' ? 0.38 : 0.28;
-  const windshield = driverOffset(type)[2] - 0.56;
+  const [driverX, eyeY, driverZ] = driverOffset(type);
+  const windshield = driverZ - 0.74;
   const rear = pickup ? l * 0.06 : type === 'sedan' ? l * 0.28 : r - 0.17;
   const cabWidth = w - 0.16,
     roofFront = windshield + 0.15;
   box(0, bottom, 0, w - 0.32, 0.16, l - 0.3, trim);
-  box(0, (bottom + belt) / 2, 0, w, belt - bottom, l - 0.14, paint);
+  const floor = Math.min(bottom + 0.17, belt - 0.16);
+  box(0, (bottom + floor) / 2, 0, w, floor - bottom, l - 0.14, trim);
+  // The driver sits inside a hollow cabin between full-height doors and sills.
+  for (const side of [-1, 1])
+    box(side * (w / 2 - 0.045), (bottom + belt) / 2, 0, 0.09, belt - bottom, l - 0.14, paint);
+  const lower = (start, end) => {
+    if (end > start)
+      box(0, (floor + belt) / 2, (start + end) / 2, w, belt - floor, end - start, paint);
+  };
+  lower(f + 0.07, windshield);
+  lower(rear - 0.09, r - 0.07);
   box(0, bottom + 0.035, 0, w + 0.025, 0.08, l - 0.3, trim);
   // The rear tub stays open. A separate bed liner, tailgate and bed rails catch the light.
   if (pickup) {
@@ -81,8 +92,22 @@ function body(type, t, paintHex) {
   box(0, belt * 0.76, f + 0.015, w * 0.4, 0.2, 0.07, trim);
   for (const z of [f + 0.07, r - 0.07]) box(0, bottom + 0.04, z, w - 0.06, 0.14, 0.16, chrome);
   box(0, bottom + 0.13, r - 0.045, 0.35, 0.13, 0.05, headlamp);
-  box(0, belt - 0.04, windshield + 0.14, cabWidth - 0.16, 0.16, 0.38, inside);
-  box(-w * 0.22, belt + 0.1, windshield + 0.32, 0.31, 0.15, 0.07, trim);
+  const dash = Math.max(belt + 0.02, eyeY - 0.32);
+  box(0, dash, windshield + 0.04, cabWidth - 0.16, 0.14, 0.3, inside);
+  box(driverX, dash + 0.085, windshield + 0.15, 0.4, 0.12, 0.08, trim);
+  for (const dx of [-0.1, 0.1]) {
+    box(driverX + dx, dash + 0.087, windshield + 0.195, 0.12, 0.07, 0.014, rubber);
+    box(driverX + dx + 0.022, dash + 0.09, windshield + 0.205, 0.012, 0.044, 0.012, headlamp);
+  }
+  const wheelY = eyeY - 0.26,
+    wheelZ = driverZ - 0.43;
+  // The square-edged rim and two spokes read clearly at voxel scale.
+  for (const side of [-1, 1]) {
+    box(driverX, wheelY + side * 0.124, wheelZ, 0.23, 0.036, 0.045, rubber);
+    box(driverX + side * 0.127, wheelY, wheelZ, 0.036, 0.23, 0.045, rubber);
+  }
+  box(driverX, wheelY, wheelZ, 0.23, 0.025, 0.04, chrome);
+  box(driverX, wheelY - 0.035, wheelZ + 0.016, 0.082, 0.078, 0.036, trim);
   for (const x of [-w * 0.22, w * 0.22]) {
     box(x, belt - 0.13, driverOffset(type)[2] + 0.18, 0.44, 0.47, 0.14, inside);
   }
@@ -99,7 +124,7 @@ function body(type, t, paintHex) {
 export function driverOffset(type) {
   const t = CAR_TYPES[type];
   const cabFront = type === 'shuttle' ? -0.35 : type === 'van' ? -0.27 : -0.1;
-  return [-t.width * 0.22, t.height - 0.22, t.length * cabFront];
+  return [-t.width * 0.22, Math.min(t.height - 0.3, t.height * 0.68 + 0.2), t.length * cabFront];
 }
 
 const model = vehicleModels((type, paint) => {
