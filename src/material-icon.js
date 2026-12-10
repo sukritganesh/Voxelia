@@ -1,3 +1,4 @@
+import { railIcon } from './rail-catalog.js';
 import { adventureIcon } from './adventure-icons.js';
 import { workshopIcon } from './workshop-icon.js';
 import { BLOCK, MATERIALS } from './terrain.js';
@@ -145,17 +146,24 @@ function plant(id) {
 
 export function materialIcon(material) {
   const { id, color, object } = material;
-  let art = adventureIcon(material) ?? workshopIcon(material);
+  let art =
+    (material.rail || material.cart ? railIcon(material) : null) ??
+    adventureIcon(material) ??
+    workshopIcon(material);
   if (!art && object) art = plant(id);
   if (id === BLOCK.AIR)
     art =
       '<path fill="none" stroke="#91a197" stroke-dasharray="2 2" d="m16 2 14 7v14l-14 7-14-7V9z"/>';
   else if (!art) {
-    const pattern = texture[id] || 'stone';
+    const pattern = material.texture || texture[id] || 'stone';
     const painted = id === BLOCK.WHITE_PAINT || id === BLOCK.YELLOW_PAINT;
     const cap = id === BLOCK.GRASS || id === BLOCK.MEADOW_TURF ? color : null;
     const side = cap ? '#916f4b' : painted ? MATERIALS[BLOCK.ASPHALT].color : color;
-    const end = id === BLOCK.WOOD || id === BLOCK.BIRCH_WOOD;
+    const end =
+      material.texture === 'bark' ||
+      material.texture === 'birch' ||
+      id === BLOCK.WOOD ||
+      id === BLOCK.BIRCH_WOOD;
     const endColor = id === BLOCK.BIRCH_WOOD ? '#c8a573' : '#b09369';
     art =
       face('1.75 .875 0 1.75 2 9', side, cap ? 'earth' : pattern, 0.9, cap) +

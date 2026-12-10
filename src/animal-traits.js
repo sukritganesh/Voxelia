@@ -2,6 +2,7 @@
 // each rounded end; height includes the head. Distances and speeds are in metres.
 export const ANIMALS = {
   cat: {
+    run: 4.1,
     radius: 0.37,
     reach: 0,
     height: 0.66,
@@ -12,6 +13,7 @@ export const ANIMALS = {
     bob: 0.018,
   },
   dog: {
+    run: 5.6,
     radius: 0.37,
     reach: 0,
     height: 0.69,
@@ -22,6 +24,7 @@ export const ANIMALS = {
     bob: 0.035,
   },
   sheep: {
+    run: 3.25,
     radius: 0.37,
     reach: 0,
     height: 0.7,
@@ -32,6 +35,7 @@ export const ANIMALS = {
     bob: 0.028,
   },
   giraffe: {
+    run: 6.4,
     radius: 0.4,
     reach: 0.51,
     height: 4.38,
@@ -42,6 +46,7 @@ export const ANIMALS = {
     bob: 0.044,
   },
   gorilla: {
+    run: 4.7,
     radius: 0.51,
     reach: 0.19,
     height: 1.49,
@@ -52,6 +57,7 @@ export const ANIMALS = {
     bob: 0.076,
   },
   pig: {
+    run: 3.9,
     radius: 0.33,
     reach: 0.27,
     height: 0.83,
@@ -62,6 +68,7 @@ export const ANIMALS = {
     bob: 0.032,
   },
   cow: {
+    run: 4.3,
     radius: 0.43,
     reach: 0.54,
     height: 1.71,
@@ -72,6 +79,8 @@ export const ANIMALS = {
     bob: 0.036,
   },
   horse: {
+    mount: { seat: 0.92, trot: 3.6, canter: 8.8, reverse: 1.55, acceleration: 5.2 },
+    run: 8.8,
     radius: 0.4,
     reach: 0.54,
     height: 2.05,
@@ -80,5 +89,61 @@ export const ANIMALS = {
     swing: 0.33,
     wag: 2.4,
     bob: 0.049,
+  },
+  donkey: {
+    mount: { seat: 0.65, trot: 2.8, canter: 5.8, reverse: 1.2, acceleration: 3.6 },
+    radius: 0.35,
+    reach: 0.45,
+    height: 1.76,
+    speed: 1.03,
+    run: 5.8,
+    cadence: 5.1,
+    swing: 0.29,
+    wag: 2.65,
+    bob: 0.041,
+  },
+  coyote: {
+    radius: 0.24,
+    reach: 0.34,
+    height: 0.86,
+    speed: 1.27,
+    run: 7.2,
+    cadence: 6.65,
+    swing: 0.43,
+    wag: 1.45,
+    bob: 0.034,
+  },
+  cheetah: {
+    radius: 0.26,
+    reach: 0.44,
+    height: 0.99,
+    speed: 1.56,
+    run: 13.8,
+    cadence: 5.25,
+    swing: 0.55,
+    wag: 0.95,
+    bob: 0.055,
+  },
+  ocelot: {
+    radius: 0.22,
+    reach: 0.23,
+    height: 0.58,
+    speed: 0.78,
+    run: 4.9,
+    cadence: 7.5,
+    swing: 0.36,
+    wag: 1.73,
+    bob: 0.019,
+  },
+  buffalo: {
+    radius: 0.55,
+    reach: 0.68,
+    height: 1.95,
+    speed: 0.89,
+    run: 6.75,
+    cadence: 3.35,
+    swing: 0.24,
+    wag: 1.31,
+    bob: 0.048,
   },
 };

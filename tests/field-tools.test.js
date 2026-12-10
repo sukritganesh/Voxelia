@@ -227,3 +227,14 @@ test('distant fused items survive travel without consuming the local throw budge
   assert.equal(g.tools.snapshot().length, 33);
   assert.equal(new FieldTools(g.store, g.tools.snapshot()).snapshot().length, 33);
 });
+
+test('grass tufts burn only when directly lit and keep neighboring shrubs safe', () => {
+  const g = range();
+  g.editCell(10, 4, 10, BLOCK.BUNCHGRASS);
+  g.editCell(11, 4, 10, BLOCK.SAGEBRUSH);
+  assert.equal(g.fires.igniteFuel(10, 4, 10), false);
+  assert.ok(g.fires.ignite(10, 4, 10));
+  simulate(g, 6);
+  assert.equal(g.store.at(10, 4, 10), BLOCK.AIR);
+  assert.equal(g.store.at(11, 4, 10), BLOCK.SAGEBRUSH);
+});

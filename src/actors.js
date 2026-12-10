@@ -7,7 +7,6 @@ export { ActorMesh } from './actor-mesh.js';
 
 const WELCOME = ['cat', 'dog', 'sheep'];
 const SPECIES = Object.keys(ANIMALS);
-const RIDER_FEET = 0.92;
 const CELL = 24,
   TAU = Math.PI * 2;
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
@@ -69,7 +68,7 @@ function footing(
       }
       if (!found || highest - lowest > 1) return null;
     }
-  const top = highest + (mounted ? RIDER_FEET + 1.76 : animalHeight);
+  const top = highest + (mounted ? ANIMALS[species].mount.seat + 1.76 : animalHeight);
   if (top > height) return null;
   for (let cx = left; cx <= right; cx++)
     for (let cz = back; cz <= front; cz++)
@@ -298,7 +297,8 @@ function overlapsAnimals(a, b) {
 function animate(a, dt, speed) {
   const gait = ANIMALS[a.species];
   a.travel += Math.abs(speed) * dt;
-  const swing = Math.sin(a.travel * gait.cadence);
+  a.gaitPhase = ((a.gaitPhase ?? 0) + Math.min(19.5, Math.abs(speed) * gait.cadence) * dt) % TAU;
+  const swing = Math.sin(a.gaitPhase);
   const blend = Math.min(1, 14 * dt);
   a.stride += ((speed ? swing * gait.swing * (speed > 5 ? 1.8 : 1) : 0) - a.stride) * blend;
   a.bob = speed ? (1 - Math.abs(swing)) * gait.bob : 0;
@@ -313,6 +313,25 @@ function animate(a, dt, speed) {
       a.nod += speed
         ? 0.06 * swing
         : -(1 + Math.sin(a.phase * 0.8)) * (a.species === 'sheep' ? 0.13 : 0.24);
+      break;
+    case 'donkey':
+      a.nod += speed ? 0.105 * swing : -0.08 * (1 + Math.sin(a.phase));
+      break;
+    case 'buffalo':
+      a.nod -= 0.11 + 0.075 * (speed ? swing : Math.sin(a.phase * 0.7));
+      a.lean = speed ? 0.025 * swing : 0;
+      break;
+    case 'coyote':
+      a.nod += speed ? 0.055 * swing : 0.12 * Math.sin(a.phase * 2.1);
+      a.wag *= speed ? 0.55 : 1.3;
+      break;
+    case 'cheetah':
+      a.lean = speed > gait.speed ? -0.085 * swing : 0;
+      a.wag += speed > gait.speed ? 0.085 * swing : 0;
+      break;
+    case 'ocelot':
+      a.nod -= speed ? 0.07 + 0.025 * swing : 0.035 * Math.sin(a.phase * 2);
+      a.wag *= 1.5;
       break;
     case 'giraffe':
       a.nod += 0.065 * Math.sin(speed ? a.travel * 2.9 : a.phase * 0.67);
@@ -330,7 +349,7 @@ function headroom(store, a, mounted, lift) {
   const { radius, reach } = ANIMALS[a.species];
   const hx = radius + Math.abs(Math.sin(a.yaw)) * reach;
   const hz = radius + Math.abs(Math.cos(a.yaw)) * reach;
-  const top = a.y + (mounted ? RIDER_FEET + 1.76 : ANIMALS[a.species].height);
+  const top = a.y + (mounted ? ANIMALS[a.species].mount.seat + 1.76 : ANIMALS[a.species].height);
   for (let x = Math.floor(a.x - hx); x <= Math.floor(a.x + hx); x++)
     for (let z = Math.floor(a.z - hz); z <= Math.floor(a.z + hz); z++)
       for (let y = Math.floor(top); y < top + lift; y++)
@@ -428,13 +447,13 @@ export class Wildlife {
     if (Array.isArray(saved?.placed)) restore(saved.placed, 'placed');
     if (Array.isArray(saved?.welcome)) restore(saved.welcome, 'welcome');
     else this.createWelcome(player);
-    const horse = this.placed.get(saved?.mountedId);
+    const mount = this.placed.get(saved?.mountedId);
     if (
-      horse?.species === 'horse' &&
-      Math.hypot(horse.x - player.x, horse.z - player.z) < 1.25 &&
-      Math.abs(horse.y + RIDER_FEET - player.y) < 2
+      ANIMALS[mount?.species]?.mount &&
+      Math.hypot(mount.x - player.x, mount.z - player.z) < 1.25 &&
+      Math.abs(mount.y + ANIMALS[mount.species].mount.seat - player.y) < 2
     )
-      this.ridden = horse;
+      this.ridden = mount;
     this.update(0, player);
   }
 
@@ -663,10 +682,41 @@ export class Wildlife {
     }
   }
 
+  pester(a, source) {
+    if (!a || !this.animals.includes(a) || a === this.ridden) return false;
+    const dx = a.x - source.x,
+      dz = a.z - source.z;
+    const bearing = dx || dz ? Math.atan2(dx, -dz) : a.yaw;
+    a.flee = { bearing, time: 1.65 + a.random() * 0.55, rethink: 0 };
+    a.walk = true;
+    a.lookGoal = 0;
+    return true;
+  }
+
+  escapeHeading(a, player, avoidAirfield) {
+    const preferred = a.flee.bearing;
+    // Probe an entire footprint before committing to a turn. A diagonal or
+    // lateral exit lets a fleeing animal follow the bank of a stream.
+    for (const offset of [0, 0.64, -0.64, 1.18, -1.18, 1.6, -1.6, 2.25, -2.25, Math.PI]) {
+      const yaw = preferred + offset;
+      const x = a.x + Math.sin(yaw) * 0.92,
+        z = a.z - Math.cos(yaw) * 0.92;
+      const y = footing(this.store, x, z, a.groundY, 1, avoidAirfield, a.species, yaw);
+      if (y === null) continue;
+      const pose = { x, y, z, yaw, species: a.species };
+      if (
+        !overlapsPlayer(pose, player) &&
+        !this.animals.some((b) => b !== a && overlapsAnimals(pose, b))
+      )
+        return yaw;
+    }
+    return a.yaw;
+  }
+
   canMount(a, player) {
     return (
       !this.ridden &&
-      a?.species === 'horse' &&
+      !!ANIMALS[a?.species]?.mount &&
       this.animals.includes(a) &&
       Math.hypot(player.x - a.x, player.z - a.z) <= 3 &&
       Math.abs(a.y - player.y) <= 2 &&
@@ -677,7 +727,7 @@ export class Wildlife {
   mount(a, player) {
     if (!this.canMount(a, player)) return false;
     if (!this.placed.has(a.id)) {
-      // Adopt roaming horses into the persisted set before riding out of their home region.
+      // Adopt roaming mounts into the persisted set before riding out of their home region.
       this.dismiss(a);
       a.id = 'placed-' + this.nextId++;
       a.homeX = a.x;
@@ -686,6 +736,7 @@ export class Wildlife {
       this.animals.push(a);
     }
     this.ridden = a;
+    a.flee = null;
     a.walk = false;
     a.rideSpeed = 0;
     a.jumpHeld = false;
@@ -697,7 +748,7 @@ export class Wildlife {
   seatRider(player) {
     const a = this.ridden;
     player.x = a.x;
-    player.y = a.y + RIDER_FEET + a.bob * 0.6;
+    player.y = a.y + ANIMALS[a.species].mount.seat + a.bob * 0.6;
     player.z = a.z;
   }
 
@@ -744,9 +795,11 @@ export class Wildlife {
     if (!a) return false;
     const shift = keys.has('ShiftRight') || keys.has('ShiftLeft');
     const direction = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
-    const target = direction < 0 ? -1.55 : direction * (shift ? 8.8 : 3.6);
+    const handling = ANIMALS[a.species].mount;
+    const target =
+      direction < 0 ? -handling.reverse : direction * (shift ? handling.canter : handling.trot);
     a.rideSpeed ??= 0;
-    a.rideSpeed += clamp(target - a.rideSpeed, -dt * 8, dt * 5.2);
+    a.rideSpeed += clamp(target - a.rideSpeed, -dt * 8, dt * handling.acceleration);
     const oldYaw = a.yaw;
     const turn = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     a.yaw += turn * dt * (Math.abs(a.rideSpeed) > 5 ? 1.2 : 1.95);
@@ -864,9 +917,20 @@ export class Wildlife {
       advanceHop(a, dt);
       a.timer -= dt;
       a.phase += dt;
-      if (a.timer <= 0 && !a.hop) chooseAction(a);
+      if (a.flee) {
+        a.flee.time -= dt;
+        a.flee.rethink -= dt;
+        if (a.flee.time <= 0) {
+          a.flee = null;
+          chooseAction(a, true);
+        } else if (a.flee.rethink <= 0) {
+          a.heading = this.escapeHeading(a, player, avoidAirfield);
+          a.flee.rethink = 0.22;
+        }
+      } else if (a.timer <= 0 && !a.hop) chooseAction(a);
       const oldYaw = a.yaw;
-      a.yaw += clamp(difference(a.heading, a.yaw), -dt * 2.8, dt * 2.8);
+      const turning = (a.flee ? 8 : 2.8) * dt;
+      a.yaw += clamp(difference(a.heading, a.yaw), -turning, turning);
       if (
         a.yaw !== oldYaw &&
         (overlapsPlayer(a, player) ||
@@ -875,18 +939,30 @@ export class Wildlife {
       )
         a.yaw = oldYaw;
       let speed = 0;
-      if (a.walk) {
-        speed = ANIMALS[a.species].speed;
-        const moved = this.translate(
-          a,
-          Math.sin(a.yaw) * speed * dt,
-          -Math.cos(a.yaw) * speed * dt,
-          player,
-          avoidAirfield,
-          true,
-        );
+      if (a.walk && (!a.flee || Math.abs(difference(a.heading, a.yaw)) < 0.85)) {
+        const gait = ANIMALS[a.species];
+        speed = a.flee ? gait.run : gait.speed;
+        const steps = Math.max(1, Math.ceil((speed * dt) / 0.28));
+        const step = (speed * dt) / steps;
+        let moved = false;
+        for (let n = 0; n < steps; n++) {
+          if (
+            !this.translate(
+              a,
+              Math.sin(a.yaw) * step,
+              -Math.cos(a.yaw) * step,
+              player,
+              avoidAirfield,
+              true,
+            )
+          )
+            break;
+          moved = true;
+        }
         if (!moved) {
-          if (!a.hop) {
+          if (a.flee) {
+            a.flee.rethink = 0;
+          } else if (!a.hop) {
             chooseAction(a, true);
             // Test nearby bearings now, so a blocked wanderer finds a one-step exit.
             for (const turn of [0.8, -0.8, 1.6, -1.6, Math.PI]) {

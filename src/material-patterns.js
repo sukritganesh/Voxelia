@@ -52,7 +52,7 @@ export const materialPatterns = `
     float blockShade = hash(vec2(floor(x/8.), row) + block);
     if (mod(y,4.) < 1. || mod(x,8.) < 1.) color *= .68;
     else color *= .90 + .20 * blockShade;
-  } else if (id == ${BLOCK.BIRCH_WOOD}) {
+  } else if (id == ${BLOCK.BIRCH_WOOD} || id == ${BLOCK.ASPEN_LOG}) {
     if (f == 2 || f == 3) {
       float ring = floor(max(abs(pix.x-7.5), abs(pix.y-7.5)));
       color = vec3(.78,.65,.44) * (.86 + .065*mod(ring,3.));

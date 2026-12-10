@@ -12,15 +12,16 @@ const ember = [1.8, 0.85, 0.18],
 export function drawProjectile(mesh, eye, shot, sunlight = [-0.48, 0.57, -0.66]) {
   const distance = Math.hypot(shot.x - eye[0], shot.y - eye[1], shot.z - eye[2]);
   if (distance > 120 || distance < 0.36) return;
+  const arrow = shot.kind === 'arrow';
   const rocket = shot.kind === 'rocket';
-  const spin = shot.resting || rocket ? 0 : shot.age * 8;
+  const spin = shot.resting || rocket || arrow ? 0 : shot.age * 8;
   const heading = Math.atan2(shot.vx, -shot.vz);
   const axes = aircraftAxes({
-    yaw: shot.resting ? 0.38 : heading,
-    pitch: rocket ? Math.atan2(shot.vy, Math.hypot(shot.vx, shot.vz)) : spin,
+    yaw: shot.resting && !arrow ? 0.38 : heading,
+    pitch: rocket || arrow ? Math.atan2(shot.vy, Math.hypot(shot.vx, shot.vz)) : spin,
     bank: spin * 0.37,
   });
-  const position = { x: shot.x, y: shot.y + (shot.resting ? 0.095 : 0), z: shot.z };
+  const position = { x: shot.x, y: shot.y + (shot.resting && !arrow ? 0.095 : 0), z: shot.z };
   const box = (x, y, z, width, height, length, color) =>
     meshBox(
       mesh,
@@ -31,7 +32,12 @@ export function drawProjectile(mesh, eye, shot, sunlight = [-0.48, 0.57, -0.66])
       [width / 2, height / 2, length / 2],
       color,
     );
-  if (rocket) {
+  if (arrow) {
+    box(0, 0, 0.26, 0.03, 0.03, 0.57, brass);
+    box(0, 0, 0, 0.065, 0.065, 0.09, dark);
+    box(0, 0, 0.51, 0.1, 0.021, 0.12, paper);
+    box(0, 0, 0.51, 0.021, 0.1, 0.12, paper);
+  } else if (rocket) {
     box(0, 0, 0.04, 0.14, 0.14, 0.48, dark);
     box(0, 0, -0.16, 0.24, 0.24, 0.23, olive);
     box(0, 0, -0.3, 0.14, 0.14, 0.12, brass);

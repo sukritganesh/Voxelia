@@ -16,12 +16,21 @@ const KAYAK_BANDS = [
   [0.31, 0.41, 0.65],
   [0.41, 0.5, 0.36],
 ];
+const FLAT_BANDS = [
+  [-0.5, -0.39, 0.76],
+  [-0.39, -0.25, 0.91],
+  [-0.25, 0.5, 1],
+];
+
 export function hullBands(type) {
-  return type === 'kayak' ? KAYAK_BANDS : HULL_BANDS;
+  if (type === 'airboat') return FLAT_BANDS;
+  return type === 'kayak' || type === 'sailboat' ? KAYAK_BANDS : HULL_BANDS;
 }
 
 export const BOAT_TYPES = Object.freeze({
   kayak: {
+    draft: 0.14,
+    landSpeed: 0.46,
     name: 'Touring kayak',
     color: '#d89e33',
     width: 0.92,
@@ -34,6 +43,8 @@ export const BOAT_TYPES = Object.freeze({
     helm: [0, 0.15],
   },
   rowboat: {
+    draft: 0.24,
+    landSpeed: 0.32,
     name: 'Cedar rowboat',
     color: '#985e39',
     width: 1.55,
@@ -46,6 +57,7 @@ export const BOAT_TYPES = Object.freeze({
     helm: [0, 0.06],
   },
   skiff: {
+    draft: 0.36,
     name: 'Aluminum skiff',
     color: '#99a9ad',
     width: 1.72,
@@ -58,6 +70,7 @@ export const BOAT_TYPES = Object.freeze({
     helm: [-0.2, 1.05],
   },
   runabout: {
+    draft: 0.56,
     name: 'Mahogany runabout',
     color: '#8d4c32',
     width: 2.15,
@@ -70,6 +83,7 @@ export const BOAT_TYPES = Object.freeze({
     helm: [0.43, -0.12],
   },
   launch: {
+    draft: 0.79,
     name: 'Harbor launch',
     color: '#386d77',
     width: 3,
@@ -81,6 +95,72 @@ export const BOAT_TYPES = Object.freeze({
     seat: 0.7,
     helm: [0.52, -1.24],
   },
+  pwc: {
+    name: 'Jet ski (PWC)',
+    color: '#37bca8',
+    width: 1.24,
+    length: 3.25,
+    draft: 0.26,
+    speed: 21,
+    acceleration: 4.6,
+    steer: 1.36,
+    deck: 0.24,
+    seat: 0.67,
+    helm: [0, 0.22],
+  },
+  airboat: {
+    name: 'Marsh airboat',
+    color: '#929451',
+    width: 2.28,
+    length: 5.1,
+    draft: 0.12,
+    landSpeed: 1.75,
+    speed: 12.8,
+    acceleration: 2.45,
+    steer: 0.86,
+    deck: 0.22,
+    seat: 0.96,
+    helm: [0, -0.2],
+  },
+  sailboat: {
+    name: '40 ft sailing yacht',
+    color: '#eee6ca',
+    width: 3.78,
+    length: 12.19,
+    draft: 1.95,
+    speed: 4.25,
+    acceleration: 0.7,
+    steer: 0.4,
+    deck: 0.78,
+    seat: 1.16,
+    helm: [0.65, 3.2],
+  },
+  cruiser: {
+    name: '40 ft cabin cruiser',
+    color: '#dce5e5',
+    width: 4.02,
+    length: 12.19,
+    draft: 1.06,
+    speed: 12.1,
+    acceleration: 1.62,
+    steer: 0.49,
+    deck: 0.74,
+    seat: 2.62,
+    helm: [0.62, 0.16],
+  },
+  speedboat: {
+    name: '25 ft speedboat',
+    color: '#cb482f',
+    width: 2.58,
+    length: 7.62,
+    draft: 0.65,
+    speed: 22.4,
+    acceleration: 3.55,
+    steer: 0.67,
+    deck: 0.39,
+    seat: 0.78,
+    helm: [0.52, 0.12],
+  },
 });
 
 const PAINT = {
@@ -88,6 +168,11 @@ const PAINT = {
   rowboat: [0x955c37, 0xd39758, 0x573d2d, 0xb9814f],
   skiff: [0x8c9fa4, 0xc1cfce, 0x3c5158, 0x839398],
   runabout: [0x8b4931, 0xe1b278, 0xede2c6, 0xc08e54],
+  pwc: [0x187b81, 0x48ceb6, 0x202d3b, 0x313e45],
+  airboat: [0x696e49, 0xb0aa78, 0x343e32, 0x8d9069],
+  sailboat: [0xe5e2d4, 0xb48453, 0x334d66, 0xc19660],
+  cruiser: [0xe7e9e4, 0xe8ddc0, 0x324f67, 0xb39571],
+  speedboat: [0xb94130, 0xf5e7ce, 0x3e515f, 0xc1ac8e],
   launch: [0x32646d, 0xdcb16d, 0xede6cf, 0xad8564],
 };
 const DYED_PLANK = 0x674e3b;
@@ -108,6 +193,138 @@ function boxSet(name = 'hull') {
     },
   };
 }
+
+// Separate superstructures leave usable side decks and keep the solid cruiser
+// cabin below its accessible flybridge. All coordinates are hull-local.
+function helmStation(box, spec, base, consoleColor) {
+  const [x, z] = spec.helm;
+  box(x, base, z, 0.16, spec.seat - base - 0.1, 0.16, METAL);
+  box(x, spec.seat - 0.1, z, 0.55, 0.1, 0.52, SEAT);
+  box(x, spec.seat, z + 0.23, 0.55, 0.33, 0.065, SEAT);
+  box(x, base, z - 0.65, 0.62, spec.seat - base + 0.28, 0.3, consoleColor);
+  box(x, spec.seat + 0.22, z - 0.43, 0.36, 0.09, 0.19, SEAT);
+  for (const side of [-1, 1])
+    box(x + side * 0.12, spec.seat + 0.29, z - 0.65, 0.13, 0.02, 0.13, 0x668c95);
+}
+
+function buildPwc(box, spec) {
+  box(0, spec.deck, -0.67, 0.81, 0.32, 0.92, 0x2daea6);
+  box(0, spec.deck + 0.32, -0.53, 0.57, 0.16, 0.52, 0x273846);
+  box(0, 0.7, -0.3, 0.12, 0.17, 0.12, METAL);
+  box(0, 0.84, -0.3, 0.68, 0.065, 0.09, SEAT);
+  box(0, spec.deck, 0.44, 0.53, 0.34, 1.16, 0x2daea6);
+  box(0, spec.seat - 0.09, 0.44, 0.49, 0.09, 1.21, SEAT);
+  box(0, spec.seat, 0.87, 0.44, 0.07, 0.34, SEAT);
+  box(0, -0.11, 1.55, 0.26, 0.13, 0.16, 0x182d35);
+}
+
+function buildAirboat(box, spec) {
+  helmStation(box, spec, spec.deck, 0x778066);
+  box(0, spec.deck, -1.15, 1.34, 0.33, 0.43, 0xada383);
+  box(0, 0.54, -0.97, 1.33, 0.26, 0.08, SEAT);
+  const fanZ = 1.63;
+  box(0, spec.deck, fanZ - 0.3, 0.54, 0.74, 0.81, SEAT);
+  for (const side of [-1, 1]) {
+    box(side * 0.52, spec.deck, fanZ, 0.1, 1.1, 0.13, METAL);
+    for (let i = 0; i < 5; i++) {
+      const radius = 0.93 - 0.12 * Math.abs(i - 2);
+      box(side * radius, 0.49 + 0.28 * i, fanZ, 0.1, 0.32, 0.16, METAL);
+    }
+    box(side * 0.39, 0.44, fanZ + 0.22, 0.09, 1.37, 0.36, 0x858865);
+  }
+  for (const h of [0.46, 1.95]) box(0, h, fanZ, 1.47, 0.1, 0.16, METAL);
+}
+
+function buildSailboat(box, spec) {
+  const deck = spec.deck;
+  box(0, -spec.draft, 0.26, 0.28, spec.draft - 0.12, 2.25, 0x344753);
+  box(0, deck, -0.91, 1.8, 0.33, 3.6, 0xe8e6d7);
+  box(0, deck + 0.33, -0.89, 1.61, 0.06, 3.42, 0xe8dcc5);
+  for (const sign of [-1, 1]) {
+    for (const z of [-2.05, -1.06, -0.07])
+      box(sign * 0.905, deck + 0.1, z, 0.035, 0.16, 0.57, 0x405c68);
+    box(sign * 1.02, deck, 2.27, 0.46, 0.32, 1.88, 0xccad7c);
+  }
+  const foot = deck + 1.77,
+    mast = -0.84,
+    height = 7.4;
+  box(0, deck, mast, 0.13, height + foot - deck + 0.15, 0.14, METAL);
+  box(0.03, foot - 0.12, mast + 2.03, 0.12, 0.11, 4.15, METAL);
+  for (let i = 0; i < 18; i++) {
+    const t = (i + 0.5) / 18,
+      span = 4.05 * (1 - t);
+    box(
+      0.05 + 0.11 * (1 - t),
+      foot + (i * height) / 18,
+      mast + span / 2,
+      0.065,
+      height / 18,
+      span,
+      i % 5 === 0 ? 0xe0d6b9 : 0xfcf3da,
+    );
+    const jibSpan = 3.85 * (1 - t);
+    box(
+      -0.09,
+      deck + 0.86 + (i * height) / 18,
+      mast - 0.19 - jibSpan / 2,
+      0.06,
+      height / 18,
+      jibSpan,
+      i < 3 ? 0xaf5e43 : 0xece9df,
+    );
+  }
+  helmStation(box, spec, deck, 0xdedacd);
+}
+
+function buildCruiser(box, spec) {
+  const deck = spec.deck,
+    roof = 2.18;
+  box(0, deck, -0.76, 2.25, roof - deck - 0.1, 4.13, 0xdce0da);
+  box(0, roof - 0.1, -0.76, 2.43, 0.1, 4.18, 0xf1ede0);
+  // The flybridge is reached from the aft cockpit via four broad steps.
+  for (let i = 0; i < 4; i++)
+    box(0, deck, 2.62 - i * 0.36, 0.97, ((roof - deck) * (i + 1)) / 5, 0.46, 0xb49469);
+  for (const side of [-1, 1]) {
+    for (const z of [-2.15, -1.14, -0.13, 0.88])
+      box(side * 1.13, deck + 0.69, z, 0.04, 0.49, 0.83, 0x486673);
+    box(side * 1.35, deck, 3.63, 0.47, 0.38, 1.79, 0xf3e5c8);
+  }
+  box(0, deck + 0.6, -2.84, 2.15, 0.67, 0.055, 0x506e7a);
+  box(0, roof, -2.04, 2.23, 0.38, 0.11, 0x7098a2);
+  box(0, roof + 0.38, -2.04, 2.23, 0.05, 0.11, METAL);
+  helmStation(box, spec, roof, 0xe9e5d9);
+  box(-0.65, roof, 0.23, 0.55, 0.42, 0.53, 0xc7bda6);
+}
+
+function buildSpeedboat(box, spec) {
+  const top = spec.deck + 0.29;
+  for (const [lo, hi, width] of HULL_BANDS.slice(0, 4))
+    box(
+      0,
+      spec.deck,
+      (spec.length * (lo + hi)) / 2,
+      spec.width * width,
+      0.28,
+      spec.length * (hi - lo),
+      0xe6d9be,
+    );
+  box(0, top, -1.01, 2.03, 0.31, 0.1, 0x668991);
+  box(0, top + 0.31, -1.01, 2.03, 0.05, 0.11, METAL);
+  helmStation(box, spec, spec.deck, 0xae4938);
+  box(-0.56, spec.deck, 0.15, 0.59, 0.39, 0.58, SEAT);
+  box(-0.56, spec.seat, 0.39, 0.59, 0.3, 0.1, SEAT);
+  box(0, spec.deck, 1.65, 1.92, 0.38, 0.58, 0xe5ddc3);
+  box(0, spec.seat, 1.88, 1.92, 0.24, 0.1, 0xe5ddc3);
+  box(0, spec.deck, 2.83, 2.03, 0.34, 1.36, 0xf0dfbc);
+}
+
+const superstructures = {
+  pwc: buildPwc,
+  airboat: buildAirboat,
+  sailboat: buildSailboat,
+  cruiser: buildCruiser,
+  speedboat: buildSpeedboat,
+};
 
 function hull(type, spec) {
   const { parts, box } = boxSet();
@@ -133,6 +350,10 @@ function hull(type, spec) {
   for (const band of hullBands(type)) end(...band);
   box(0, deck, -0.465 * length, 0.27 * width, gunwale - deck, 0.07 * length, rail);
   box(0, deck, stern - 0.05, width * hullBands(type).at(-1)[2], gunwale - deck, 0.1, paint);
+  if (superstructures[type]) {
+    superstructures[type](box, spec);
+    return parts;
+  }
   if (type === 'kayak') {
     box(0, deck, -length * 0.3, width * 0.55, 0.11, length * 0.23, rail);
     for (const [a, b, beam] of KAYAK_BANDS.slice(-2))
@@ -235,6 +456,10 @@ function oar(sign) {
 const prop = boxSet('rightArm');
 prop.box(0, -0.03, 0, 0.44, 0.06, 0.06, METAL);
 prop.box(0, -0.22, 0, 0.06, 0.44, 0.06, METAL);
+const fan = boxSet('rightArm');
+fan.box(0, -0.071, 0, 1.65, 0.142, 0.08, 0x57452e);
+fan.box(0, -0.83, 0, 0.14, 1.66, 0.08, 0x57452e);
+fan.box(0, -0.11, 0, 0.22, 0.22, 0.12, 0xc7c1ad);
 const foam = boxSet();
 foam.box(0, 0, 0, 0.1, 0.016, 0.38, 0xc1dfd9);
 const hulls = Object.fromEntries(Object.entries(BOAT_TYPES).map(([k, v]) => [k, hull(k, v)]));
@@ -298,11 +523,13 @@ export function renderBoat(mesh, boat, eye, sunlight) {
         side * (-0.15 - 0.26 * recover * effort),
       );
     }
-  } else {
+  } else if (boat.type === 'airboat') {
+    draw(fan.parts, 0, 1.22, 1.63, 0, boat.phase);
+  } else if (boat.type !== 'pwc' && boat.type !== 'sailboat') {
     draw(prop.parts, 0, -0.23, spec.length / 2, 0, boat.phase);
   }
   const turbulence = Math.abs(boat.speed) / spec.speed;
-  if (turbulence < 0.17) return;
+  if (boat.grounded || turbulence < 0.17) return;
   for (let i = 0; i < 4; i++) {
     const age = (boat.wakePhase + i / 4) % 1;
     for (const side of [-1, 1]) {

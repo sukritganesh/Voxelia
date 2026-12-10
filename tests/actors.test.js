@@ -379,3 +379,75 @@ test('a cornered wanderer turns toward the single one-block exit of a crevice', 
   for (let i = 0; i < 660 && cat.x < 103.6; i++) world.update(1 / 30, rider);
   assert.ok(cat.x >= 103.6 && cat.groundY === 12);
 });
+
+test('the five new species have distinct proportions, articulated coats, and running gaits', () => {
+  const { world, rider } = paddock(),
+    mesh = new ActorMesh();
+  const speeds = new Set(),
+    heights = new Map();
+  for (const [i, species] of ['donkey', 'coyote', 'cheetah', 'ocelot', 'buffalo'].entries()) {
+    const a = world.spawn(species, { x: 105 + 3 * i, y: 11, z: 102 }, rider);
+    assert.ok(a);
+    a.yaw = a.heading = Math.PI / 2;
+    const vertices = mesh.build([a], null, 0.02, [a.x + 4, 16, a.z + 4]);
+    let height = 0;
+    for (let k = 1; k < vertices.length; k += 6) height = Math.max(height, vertices[k] - a.y);
+    heights.set(species, height);
+    assert.ok(vertices.length > 1200 && vertices.every(Number.isFinite));
+    const origin = { x: a.x, z: a.z - 2 },
+      pose = { ...rider, x: a.x - 6, z: a.z };
+    assert.ok(world.pester(a, origin));
+    let moved = 0,
+      swing = 0;
+    for (let n = 0; n < 40; n++) {
+      const prior = a.travel;
+      world.update(0.025, pose);
+      moved = Math.max(moved, (a.travel - prior) / 0.025);
+      swing = Math.max(swing, Math.abs(a.stride));
+    }
+    assert.ok(moved > 2.5 && swing > 0.08, species);
+    speeds.add(Math.round(moved * 10));
+    assert.ok(a.z > origin.z + 3, species);
+  }
+  assert.equal(speeds.size, 5);
+  assert.ok(heights.get('buffalo') > 1.8 && heights.get('donkey') > 1.6);
+  assert.ok(heights.get('cheetah') > heights.get('coyote') && heights.get('ocelot') < 0.7);
+  assert.equal(new Wildlife(meadow(), 'saved expedition', rider, world.snapshot()).placed.size, 5);
+});
+
+test('a startled animal takes a dry detour and settles after the threat passes', () => {
+  const store = meadow(),
+    ground = store.at;
+  store.at = (x, y, z) =>
+    z >= 105 && y <= 11 ? (y === 11 ? BLOCK.WATER : BLOCK.SAND) : ground(x, y, z);
+  const { world, rider } = paddock(store);
+  const a = world.spawn('coyote', { x: 103, y: 11, z: 103 }, rider);
+  const ox = a.x;
+  assert.ok(world.pester(a, { x: a.x, z: a.z - 2 }));
+  for (let n = 0; n < 115; n++) {
+    world.update(0.025, rider);
+    assert.ok(Math.floor(a.z) < 105 && a.y === 11);
+  }
+  assert.ok(Math.abs(a.x - ox) > 2);
+  assert.equal(a.flee, null);
+});
+
+test('donkeys accept riders, keep their own canter speed, and restore the saddle on load', () => {
+  const { world, rider } = paddock();
+  const donkey = world.spawn('donkey', { x: 102, y: 11, z: 100 }, rider);
+  const buffalo = world.spawn('buffalo', { x: 103, y: 11, z: 103 }, rider);
+  assert.equal(world.mount(buffalo, { ...rider, x: buffalo.x + 1, z: buffalo.z }), false);
+  donkey.yaw = donkey.heading = Math.PI / 2;
+  assert.ok(world.pester(donkey, rider));
+  assert.ok(world.mount(donkey, rider));
+  assert.equal(donkey.flee, null);
+  assert.equal(world.pester(donkey, rider), false);
+  const start = donkey.x;
+  for (let i = 0; i < 120; i++) world.ride(0.025, rider, new Set(['KeyW', 'ShiftLeft']));
+  assert.ok(donkey.x > start + 8 && donkey.rideSpeed === 5.8);
+  assert.ok(rider.y > donkey.y + 0.63 && rider.y < donkey.y + 0.71);
+  const restored = new Wildlife(meadow(), 'donkey trek', rider, world.snapshot());
+  assert.equal(restored.ridden.id, donkey.id);
+  assert.ok(restored.dismount(rider));
+  assert.equal(restored.blocksPlayer(rider), false);
+});

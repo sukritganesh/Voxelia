@@ -2,14 +2,15 @@
 // Boxes belong to joints so a look, a tail wag or a walking cycle moves the whole limb.
 const UNIT = 1 / 32;
 
-function model() {
+function model(scale = 1) {
+  const unit = scale * UNIT;
   const parts = [];
   function joint(name, x = 0, y = 0, z = 0) {
     const boxes = [];
-    parts.push({ name, pivot: [x * UNIT, y * UNIT, z * UNIT], boxes });
+    parts.push({ name, pivot: [x * unit, y * unit, z * unit], boxes });
     return (left, bottom, back, width, height, depth, color) => {
-      const lo = [(left - x) * UNIT, (bottom - y) * UNIT, (back - z) * UNIT];
-      const hi = [lo[0] + width * UNIT, lo[1] + height * UNIT, lo[2] + depth * UNIT];
+      const lo = [(left - x) * unit, (bottom - y) * unit, (back - z) * unit];
+      const hi = [lo[0] + width * unit, lo[1] + height * unit, lo[2] + depth * unit];
       const rgb = [color >> 16, (color >> 8) & 255, color & 255].map((channel) => channel / 255);
       boxes.push({ lo, hi, rgb });
     };
@@ -316,6 +317,169 @@ function horse(coat, mane, sock) {
   return m.parts;
 }
 
+function donkey(hide, mane, pale) {
+  const m = model(),
+    body = m.joint('body');
+  body(-8, 22, -19, 16, 16, 39, hide);
+  body(-7.2, 20, -9, 14.4, 5, 22, pale);
+  body(-2, 37.9, -17, 4, 0.5, 33, mane);
+  body(-8.1, 30, -11, 16.2, 8.5, 2.7, mane);
+  body(-8.4, 32, -6, 16.8, 6.5, 14, 0xb4573f);
+  body(-5.8, 38.4, -5.5, 11.6, 1.5, 13, 0x654a38);
+  legs(m, {
+    spread: 5.4,
+    front: -13,
+    rear: 13,
+    width: 4.1,
+    height: 24,
+    paws: 3.4,
+    thigh: hide,
+    foot: mane,
+  });
+  const head = m.joint('head', 0, 32, -15);
+  head(-4.8, 29, -23, 9.6, 13.5, 11, hide);
+  head(-2.2, 37, -18, 4.4, 10, 5.5, mane);
+  head(-4.7, 40, -32, 9.4, 9, 14, hide);
+  head(-3.8, 36, -36, 7.6, 7.6, 9.5, pale);
+  for (const side of [-1, 1]) {
+    head(side * 3.1 - 1.3, 47.5, -23, 2.6, 6.7, 2.8, hide);
+    head(side * 4.1 - 1.45, 52.1, -22.6, 2.9, 4.2, 2.6, hide);
+    head(side * 4.1 - 0.7, 51.9, -22.75, 1.4, 3.6, 0.4, mane);
+  }
+  eyes(head, 4.4, 44, -29.3, 1.55);
+  longTail(m, 35, 18.5, hide, mane);
+  return m.parts;
+}
+
+function wildCat(isCheetah, coat, pattern, belly) {
+  const m = model(isCheetah ? 1 : 0.63),
+    body = m.joint('body');
+  const shoulder = isCheetah ? 19 : 16;
+  body(-4.4, shoulder - 3, -14, 8.8, 10, 16, coat);
+  body(-4, shoulder, 1.5, 8, 7.2, 11.5, coat);
+  body(-4.1, shoulder - 1.8, 9, 8.2, 9.2, 7.5, coat);
+  body(-3.9, shoulder - 3.2, -13, 7.8, 2.5, 14, belly);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 9; i++) {
+      const z = -13 + i * 3.15;
+      const x = z < 2 ? 4.42 : z < 9 ? 4.02 : 4.12;
+      body(
+        side * x - 0.19,
+        shoulder + 3.2 + 1.2 * Math.sin(i * 2.1),
+        z,
+        0.38,
+        isCheetah ? 1.4 : 1.7,
+        isCheetah ? 1.45 : 2.7,
+        pattern,
+      );
+      if (!isCheetah)
+        body(
+          side * x - 0.21,
+          shoulder + 3.8 + 1.2 * Math.sin(i * 2.1),
+          z + 0.5,
+          0.42,
+          0.45,
+          1.3,
+          coat,
+        );
+    }
+  }
+  legs(m, {
+    spread: 3,
+    front: -10,
+    rear: 12.7,
+    width: 2.9,
+    height: shoulder,
+    paws: 2,
+    thigh: coat,
+    foot: belly,
+  });
+  const head = m.joint('head', 0, shoulder + 4, -12.8);
+  head(-4.1, shoulder + 3, -21, 8.2, 6.5, 8.8, coat);
+  head(-3.4, shoulder + 2.6, -22.6, 6.8, 3, 4.1, belly);
+  head(-1.1, shoulder + 4.7, -23, 2.2, 1, 0.8, pattern);
+  for (const side of [-1, 1]) {
+    head(side * 2.95 - 1.3, shoulder + 9.2, -16.7, 2.6, 2.4, 2.7, pattern);
+    if (isCheetah) head(side * 2.5 - 0.6, shoulder + 4.4, -21.3, 1.2, 2.8, 1, pattern);
+    else head(side * 2.9 - 0.75, shoulder + 10, -14.2, 1.5, 0.8, 0.5, belly);
+  }
+  eyes(head, 2.85, shoulder + 7.1, -21.1, 1.05);
+  const tail = m.joint('tail', 0, shoulder + 4, 15.5);
+  for (let i = 0; i < 7; i++)
+    tail(
+      -1.2,
+      shoulder + 3 - Math.min(i, 4) * 1.05,
+      15.4 + i * 3.1,
+      2.4,
+      2.8,
+      3.3,
+      (i > 2 || !isCheetah) && i % 2 ? pattern : coat,
+    );
+  return m.parts;
+}
+
+function coyote(coat, saddle, cream) {
+  const m = model(),
+    body = m.joint('body');
+  body(-4.8, 12, -12, 9.6, 10.1, 27, coat);
+  body(-4.6, 19.3, -8, 9.2, 3.2, 21, saddle);
+  body(-4.45, 12.1, -13.2, 8.9, 5.8, 7.5, cream);
+  legs(m, {
+    spread: 3.35,
+    front: -8.3,
+    rear: 11.2,
+    width: 2.6,
+    height: 14.8,
+    thigh: coat,
+    foot: cream,
+  });
+  const head = m.joint('head', 0, 19.5, -10.8);
+  head(-3.8, 17.7, -19, 7.6, 6.4, 8.4, coat);
+  head(-2.65, 17, -23, 5.3, 3.7, 5.3, cream);
+  head(-1.6, 18.9, -23.5, 3.2, 1.8, 1.9, saddle);
+  for (const side of [-1, 1]) {
+    head(side * 2.8 - 1.3, 23.5, -15.8, 2.6, 3.3, 3.3, coat);
+    head(side * 3.1 - 0.8, 26.4, -15.4, 1.6, 1.5, 2.1, saddle);
+  }
+  eyes(head, 3.35, 21.3, -18.7, 1.4);
+  const tail = m.joint('tail', 0, 19, 13);
+  tail(-2.2, 14.8, 13.2, 4.4, 5.9, 6.6, saddle);
+  tail(-2.6, 11, 17.2, 5.2, 6.1, 7.4, coat);
+  tail(-1.95, 8.6, 22, 3.9, 4.4, 5.4, saddle);
+  return m.parts;
+}
+
+function buffalo(hide, ruff, horn) {
+  const m = model(),
+    body = m.joint('body');
+  body(-14, 24, -29, 28, 24, 59, hide);
+  body(-15, 23, -28, 30, 31, 28, ruff);
+  body(-13.7, 50, -24, 27.4, 9, 23, ruff);
+  body(-11.4, 57, -20, 22.8, 4.6, 14, ruff);
+  legs(m, {
+    spread: 9.4,
+    front: -20,
+    rear: 21,
+    width: 6.2,
+    height: 27,
+    paws: 4,
+    thigh: hide,
+    foot: 0x423a32,
+  });
+  const head = m.joint('head', 0, 41, -24);
+  head(-10, 30, -43, 20, 19, 21, ruff);
+  head(-9.2, 28, -47, 18.4, 10, 10, hide);
+  head(-7, 21, -42.5, 14, 11, 10, ruff);
+  for (const side of [-1, 1]) {
+    head(side * 11 - 2.1, 43, -36, 4.2, 4.7, 5, horn);
+    head(side * 13 - 1.6, 46, -35.4, 3.2, 5.1, 3.8, horn);
+    head(side * 13 - 1, 50, -34.8, 2, 2.8, 2.4, 0x534639);
+  }
+  eyes(head, 9.2, 38.7, -40.5, 2.15);
+  longTail(m, 44, 28.5, hide, ruff);
+  return m.parts;
+}
+
 function avatar() {
   const m = model(),
     body = m.joint('body');
@@ -362,6 +526,17 @@ function avatar() {
 
 // Each coat uses the same articulated anatomy. Its index is part of the world save.
 export const COATS = {
+  donkey: [donkey(0x958879, 0x4e4843, 0xd6cdb9), donkey(0xaf9580, 0x645245, 0xe1cfb1)],
+  coyote: [coyote(0xb6956e, 0x65594c, 0xe0c9a2), coyote(0xa98c72, 0x5c5149, 0xd9c5af)],
+  cheetah: [
+    wildCat(true, 0xd3ac66, 0x464036, 0xf1dfb3),
+    wildCat(true, 0xc69c58, 0x40382e, 0xebd5aa),
+  ],
+  ocelot: [
+    wildCat(false, 0xbe8b52, 0x4a3931, 0xe8d1ac),
+    wildCat(false, 0xcaa06c, 0x553f34, 0xeddbb9),
+  ],
+  buffalo: [buffalo(0x826347, 0x534237, 0xd0c2a4), buffalo(0x695446, 0x433730, 0xc7b79b)],
   giraffe: [giraffe(0xdbad5f, 0x82502d, 0xe5cea4), giraffe(0xc79751, 0x6b482f, 0xe6c99d)],
   gorilla: [gorilla(0x423e3b, 0x827e77, 0x534b46), gorilla(0x3e3935, 0x625a53, 0x4f4742)],
   pig: [pig(0xdfa094, 0xc58175, 0xc98680), pig(0xb68872, 0x725749, 0xc68c80)],

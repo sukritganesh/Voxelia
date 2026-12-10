@@ -1487,3 +1487,10 @@ dialog::backdrop {
 #flight-panel dl { display: flex; gap: 16px; margin: 9px 0 0; }
 #flight-panel dt { color: var(--muted); }
 #flight-panel dd { margin: 3px 0 0; font: 14px var(--mono); font-variant-numeric: tabular-nums; }
+
+.game-hud.collapsed .hud-card, .game-hud.collapsed .hud-bottom,
+.game-hud.collapsed #flight-panel, .game-hud.collapsed #hud-fps,
+.game-hud.collapsed #hud-integrity { display: none; }
+.game-hud.collapsed .hud-tools { margin-left: auto; }
+#hud-collapse { width: auto; padding-inline: .65rem; }
+#sign-text { width: 100%; box-sizing: border-box; font: inherit; padding: .65rem; }

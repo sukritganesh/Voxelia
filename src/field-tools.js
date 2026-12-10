@@ -5,7 +5,9 @@ import { traceCells } from './voxel-ray.js';
 import { drawProjectile } from './projectile-mesh.js';
 import { effectBox } from './effect-mesh.js';
 
-const PROJECTILES = new Set(['frag', 'incendiary', 'rocket', 'dynamite']);
+import { animalHitDistance } from './actor-mesh.js';
+
+const PROJECTILES = new Set(['frag', 'incendiary', 'rocket', 'dynamite', 'arrow']);
 const SPARK = [2, 1.15, 0.32],
   SMOKE = [0.35, 0.34, 0.31];
 const solid = (id) => MATERIALS[id]?.solid;
@@ -70,7 +72,12 @@ export class FieldTools {
       const length = Math.hypot(...direction) || 1;
       ray = direction.map((v) => v / length);
     }
-    const speed = kind === 'rocket' ? 32 : (THROW_SPEEDS[power] ?? THROW_SPEEDS[2]);
+    const speed =
+      kind === 'arrow'
+        ? 8 + 24 * Math.max(0, Math.min(1, power))
+        : kind === 'rocket'
+          ? 32
+          : (THROW_SPEEDS[power] ?? THROW_SPEEDS[2]);
     this.shots.push({
       kind,
       x: eyes[0],
@@ -200,6 +207,10 @@ export class FieldTools {
       if (s.resting) {
         s.fuse -= dt;
         if (s.fuse > 0) continue;
+        if (s.kind === 'arrow') {
+          this.shots.splice(i, 1);
+          continue;
+        }
         const cell = { x: Math.floor(s.x), y: Math.floor(s.y), z: Math.floor(s.z) };
         const hit = s.contact
           ? {
@@ -215,11 +226,33 @@ export class FieldTools {
         const speed = Math.hypot(s.vx, s.vy, s.vz);
         const ray = [s.vx / speed, s.vy / speed, s.vz / speed];
         const hit = traceCells(this.store, [s.x, s.y, s.z], ray, speed * dt, solid);
+        if (s.kind === 'arrow') {
+          const origin = [s.x, s.y, s.z];
+          let closest = hit?.distance ?? speed * dt,
+            struck = null;
+          for (const animal of game.wildlife?.animals ?? []) {
+            const d = animalHitDistance(animal, origin, ray, closest);
+            if (d < closest) {
+              closest = d;
+              struck = animal;
+            }
+          }
+          if (struck) {
+            game.wildlife.pester(struck, { x: s.x, z: s.z });
+            this.shots.splice(i, 1);
+            continue;
+          }
+        }
         const travel = hit ? Math.max(0, hit.distance - 0.025) : speed * dt;
         s.x += ray[0] * travel;
         s.y += ray[1] * travel;
         s.z += ray[2] * travel;
         if (hit) {
+          if (s.kind === 'arrow') {
+            s.resting = true;
+            s.fuse = 15;
+            continue;
+          }
           if (s.kind === 'rocket') this.detonate(s, game, hit);
           else {
             // For wall hits a thrown item drops down the face to the ground.

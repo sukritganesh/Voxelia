@@ -1,5 +1,41 @@
 // Small pixel silhouettes for the wildlife palette, inside the shared 32px icon.
 const portraits = {
+  donkey: [
+    ['#978a7c', 'M5 1h3l4 11h8l4-11h3l-1 12-3 4v8l-4 5h-8l-3-5v-9l-3-4z'],
+    ['#534b43', 'M6 3h1l3 8-2-1zm19 0h1l-1 7-3 2zM13 8h6v7h-6z'],
+    ['#dbd0bd', 'M9 21h14v6l-4 3h-6l-4-3z'],
+    ['#423a32', 'M9 16h3v2H9zm11 0h3v2h-3zM12 24h2v2h-2zm7 0h2v2h-2z'],
+  ],
+  coyote: [
+    ['#b8966f', 'M3 2l9 7h8l9-7-1 14-5 6-5 7h-4l-5-7-5-5z'],
+    ['#655448', 'M5 5l6 5-5 2zm22 0-1 7-5-2zM8 15h5v2H9zm11 0h5l-1 2h-4z'],
+    ['#e3ceab', 'M5 17l9 3h4l9-3-7 8-4 4-4-4z'],
+    ['#463b31', 'M12 22h8l-2 4h-4z'],
+  ],
+  cheetah: [
+    ['#d1aa65', 'M4 5l6-2 3 4h7l4-4 5 3v7l-3 2v8l-6 6h-8l-6-6v-9l-3-4z'],
+    [
+      '#493c32',
+      'M5 5h4v3H5zm18 0h4v3h-4zm-9 5h2v2h-2zm6 1h2v2h-2zm-9 2h2v2h-2zM9 16h5v2h-2v5H9zm9 0h5v7h-3v-5h-2z',
+    ],
+    ['#eddaac', 'M11 22h10l2 3-5 4h-4l-5-4z'],
+    ['#47382c', 'M14 22h5l-2 3h-2z'],
+  ],
+  ocelot: [
+    ['#c39964', 'M5 4h5l3 5h7l3-5h5v10l-3 5v6l-7 4h-6l-7-5v-7l-2-4z'],
+    [
+      '#503a2d',
+      'M5 4h5v4H5zm18 0h5v4h-5zM12 10l4 1-2 4-2-1zm6 1h3l-2 4h-2zM6 15l6 2-2 2-4-2zm15 2 5-3v3l-4 3zM6 20l5 2-1 2-4-2zm16 1 4-2v3l-5 2z',
+    ],
+    ['#ead8bb', 'M11 21h10l1 4-5 3h-3l-4-3z'],
+    ['#503b30', 'M14 21h4v2l-2 1z'],
+  ],
+  buffalo: [
+    ['#cdc0a1', 'M2 3h3v6l4 1v5l-5-2-2-4zm26 0h3v7l-3 4-5 1v-5l5-2z'],
+    ['#5c4637', 'M6 10l3-5h14l4 5v9l-4 4-2 5-3-1-2 4-3-3-3 1-3-6-3-3z'],
+    ['#765744', 'M10 16l7-2 7 3-1 6-6 3-7-3z'],
+    ['#352c27', 'M8 14h4v3H8zm13 0h4v3h-4zm-9 6h9v3h-9z'],
+  ],
   giraffe: [
     ['#d1a65f', 'M8 2h3v7H8zm11 0h3v7h-3zM3 9h7v6H5zm18 0h8v4l-5 2zM9 8h14v14h-4v9H9z'],
     ['#7d5438', 'M7 1h5v3H7zm11 0h5v3h-5zM9 24h4v4H9zm5 4h5v3h-5z'],
