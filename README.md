@@ -34,6 +34,10 @@ Press **M** to open the world atlas, select a landmark on the relief map, and ch
 
 ![World atlas with a saved camp on Tahoe’s west shore](docs/images/world-atlas.webp)
 
+South Lake Tahoe is built into the **Lake Tahoe Basin** world. Press **M** and travel to **Tahoe Keys Marina** for the canals, **Heavenly Village** for the gondola base, or **Lakeview Commons** for the beachfront terraces. **South Lake Tahoe · The Y** puts you near a driveable sedan. [Town map and reconstruction](docs/south-lake-tahoe.md)
+
+![Waterfront homes, finger lagoons and docks at Tahoe Keys in Voxelia](docs/images/tahoe-keys.webp)
+
 In the Tahoe atlas, choose **Lake Tahoe Airport → Travel here** to stand on the apron facing the terminal. The 2.60 km runway runs due north–south, with a parallel taxiway and fourteen lidar-derived buildings aligned to the voxel grid. You can walk from the runway across the apron to the hangar doors at one elevation. Fly above the field with **F** and **Space**, or set the world clock after sunset to see the edge lights and rotating beacon. [Airfield reconstruction and sources](docs/lake-tahoe-airport.md)
 
 ![Lake Tahoe Airport runway, taxiways and west-side buildings from the air in Voxelia](docs/images/tahoe-airport.webp)
@@ -88,6 +92,12 @@ Flight speed is adjustable from 2 to 80 metres per second in **Settings → Flig
 Open **E → Boats**, equip a boat, and right-click water or clear ground. Approach its side and press **G** to board. Walk to the helm and press **G** again to sit. **W/S** paddle, row, or apply motor power and reverse. **A/D** steer. Press **G** to stand and walk on the deck as the hull coasts. **X** steps off.
 
 The ten hulls range from a one-person kayak to a 40 ft cabin cruiser with a flybridge. The jet ski and 25 ft speedboat offer quick handling. Hulls follow flowing water and ground when the bottom is too shallow. The 40 ft keelboat needs nearly two blocks of water. Use the usual helm controls to sail it, with wind affecting speed and sideways drift. Kayaks, rowboats and the airboat can work their way over land at reduced speed. Press **V** at the helm for the driver's view or a chase camera.
+
+### Drive around town
+
+Open **E → Vehicles** to choose a hatchback, sedan, wagon, pickup, SUV, panel van or shuttle. Right-click clear ground, walk beside the vehicle and press **G** to take the driver’s seat. **W/S** apply power, brake and reverse. **A/D** steer, **Space** brakes, **V** changes between the cabin and chase views, and **G** gets you out. Vehicles steer more gently at speed, slow on soft ground and stop when the wheels would leave a ledge.
+
+Road vehicles, boats, minecarts, the Courier Monoplane and the Highwing 172 pick a paint scheme when spawned. Their colors persist when you leave and reopen a world.
 
 ### Lay a railway
 
@@ -149,7 +159,7 @@ In a world, open **Esc → Settings → World clock**. Set dawn, day, dusk and n
 
 ## Saves
 
-Voxelia saves signs, wind, minecarts, boats, aircraft, riding state, burning tiles, projectiles, block edits, liquids, placed and dismissed animals, the world clock, player position, camera mode, hotbar assignments, flashlight state and your atlas points per world. Worlds created with v0.1.0 open with their original blocks and the default hotbar. Open the same local address in the same browser profile to continue. Clearing site data deletes those saves. If the browser denies access to local storage, the launcher indicates that worlds are available only for the current session.
+Voxelia saves signs, wind, road vehicles, minecarts, boats, aircraft, riding state, burning tiles, projectiles, block edits, liquids, placed and dismissed animals, the world clock, player position, camera mode, hotbar assignments, flashlight state and your atlas points per world. Worlds created with v0.1.0 open with their original blocks and the default hotbar. Open the same local address in the same browser profile to continue. Clearing site data deletes those saves. If the browser denies access to local storage, the launcher indicates that worlds are available only for the current session.
 
 ## The challenge
 
