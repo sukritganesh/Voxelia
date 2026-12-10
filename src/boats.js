@@ -1,5 +1,6 @@
 import { MATERIALS, WORLD_HEIGHT, WORLD_SIZE } from './terrain.js';
 import { fluidInfo } from './fluid-catalog.js';
+import { viewBasis } from './camera.js';
 import { traceCells } from './voxel-ray.js';
 import { exactInteger } from './world-coordinates.js';
 import { BOAT_TYPES, hullBands, boatPoint, standingHeight, renderBoat } from './boat-models.js';
@@ -32,6 +33,7 @@ function boatAt(id, type, x, y, z, yaw) {
     stroke: 0,
     occupiedHelm: false,
     waterCheck: 0,
+    grounded: false,
   };
 }
 
@@ -57,17 +59,39 @@ function withinWorld(store, x, z) {
     : x >= 0 && z >= 0 && x < WORLD_SIZE && z < WORLD_SIZE;
 }
 
+function surfaceAt(store, x, z, reference, draft) {
+  // Inspect the actual top face of the flowing cell. Deeper water counts
+  // towards draft only while it forms a continuous column under that face.
+  for (let y = Math.floor(reference + 0.42); y >= Math.floor(reference - 1.8); y--) {
+    const id = store.at(x, y, z);
+    const water = fluidInfo(id);
+    if (water) {
+      if (water.kind !== 'water' || water.falling) return null;
+      const top = y + water.height;
+      let afloat = true;
+      for (let bottom = y - 1; bottom >= Math.floor(top - draft + 1e-6); bottom--) {
+        if (fluidInfo(store.at(x, bottom, z))?.kind !== 'water') {
+          afloat = false;
+          break;
+        }
+      }
+      return { y: top, afloat };
+    }
+    if (MATERIALS[id]?.solid) return { y: y + 1.22, afloat: false };
+  }
+  return null;
+}
+
 // Test only cells touched by each hull band. Oriented rectangle vs. axis-aligned
 // cell uses four separating axes, so a quay touching a diagonal bow stops it.
-function hullFits(store, boat, x, y, z, yaw, headroom) {
+function inspectHull(store, boat, x, y, z, yaw, headroom) {
   const spec = BOAT_TYPES[boat.type],
     c = Math.cos(yaw),
     s = Math.sin(yaw);
   const ac = Math.abs(c),
     as = Math.abs(s);
-  const above = Math.floor(y + 0.01),
-    top = Math.floor(y + headroom);
-  const waterY = Math.floor(y - 0.04);
+  let afloat = true,
+    centerY = y;
   const checked = new Set();
   for (const [lo, hi, beam] of hullBands(boat.type)) {
     const halfWidth = (spec.width * beam) / 2 - 0.014;
@@ -89,16 +113,34 @@ function hullFits(store, boat, x, y, z, yaw, headroom) {
           continue;
         const key = bx + ',' + bz;
         if (checked.has(key)) continue;
-        if (!withinWorld(store, bx, bz)) return false;
-        const water = fluidInfo(store.at(bx, waterY, bz));
-        if (water?.kind !== 'water' || water.falling || waterY + water.height < y - 0.28)
-          return false;
-        for (let by = above; by <= top; by++)
-          if (MATERIALS[store.at(bx, by, bz)]?.solid) return false;
+        if (!withinWorld(store, bx, bz)) return null;
+        const line = surfaceAt(store, bx, bz, y, spec.draft);
+        if (!line || line.y - y > 0.72 || y - line.y > 0.92) return null;
+        if (!line.afloat) afloat = false;
+        if (bx === Math.floor(x) && bz === Math.floor(z)) centerY = line.y;
+        const above = Math.floor(Math.max(y, line.y) + 0.012);
+        const lx = c * (bx + 0.5 - x) + s * (bz + 0.5 - z);
+        const lz = -s * (bx + 0.5 - x) + c * (bz + 0.5 - z);
+        let clearance = headroom;
+        if (boat.type === 'sailboat' && Math.abs(lx) <= cellRadius + 0.2) {
+          const span = Math.max(0, Math.abs(lz + 0.84) - cellRadius);
+          if (span < 4.1) clearance = Math.max(clearance, 10.1 - 1.85 * span);
+        } else if (
+          boat.type === 'cruiser' &&
+          Math.abs(lx) < 1.22 + cellRadius &&
+          lz > -2.84 - cellRadius &&
+          lz < 1.33 + cellRadius
+        ) {
+          clearance = Math.max(clearance, 3);
+        } else if (boat.type === 'airboat' && Math.abs(lz - 1.63) < 0.4 + cellRadius) {
+          clearance = Math.max(clearance, 2.05);
+        }
+        for (let by = above; by <= Math.floor(y + clearance); by++)
+          if (MATERIALS[store.at(bx, by, bz)]?.solid) return null;
         checked.add(key);
       }
   }
-  return true;
+  return { y: centerY, afloat };
 }
 
 function hullsOverlap(a, x, z, yaw, b) {
@@ -230,41 +272,51 @@ export class Boats {
 
   spawn(type, hit, player) {
     if (!validType(type) || !hit || ![hit.x, hit.y, hit.z].every(Number.isInteger)) return null;
-    const surface = fluidInfo(this.store.at(hit.x, hit.y, hit.z));
+    const target = this.store.at(hit.x, hit.y, hit.z);
+    const surface = fluidInfo(target);
     if (
-      surface?.kind !== 'water' ||
-      surface.falling ||
+      !(surface?.kind === 'water' || MATERIALS[target]?.solid) ||
+      surface?.falling ||
       fluidInfo(this.store.at(hit.x, hit.y + 1, hit.z)) ||
       !Number.isFinite(player?.yaw)
     )
       return null;
     const x = hit.x + 0.5,
       z = hit.z + 0.5,
-      y = hit.y + surface.height;
+      y = hit.y + (surface?.height ?? 1.22);
     const boat = boatAt(this.nextId, type, x, y, z, player.yaw);
     const spec = BOAT_TYPES[type];
     const local = localPoint(boat, player);
     if (
-      (Math.abs(local.x) < spec.width / 2 + 0.25 &&
-        Math.abs(local.z) < spec.length / 2 + 0.25 &&
-        Math.abs(player.y - y) < 1.7) ||
-      !this.fits(boat, x, y, z, boat.yaw, spec.deck + 1.76)
-    )
-      return null;
+      Math.abs(local.x) < spec.width / 2 + 0.25 &&
+      Math.abs(local.z) < spec.length / 2 + 0.25 &&
+      Math.abs(player.y - y) < 1.7
+    ) {
+      if (spec.length < 7 || local.z < 0.8) return null;
+      // The 40-foot hull is nearly twice the player's reach. Keep the clicked
+      // tile beneath it, sliding the stern just past the player when necessary.
+      const shift = spec.length / 2 + 0.4 - local.z;
+      boat.x += Math.sin(boat.yaw) * shift;
+      boat.z -= Math.cos(boat.yaw) * shift;
+    }
+    const line = this.probe(boat, boat.x, y, boat.z, boat.yaw, spec.deck + 1.76);
+    if (!line) return null;
     // ID rollover or a manually repaired counter must preserve every existing boat.
     const ids = new Set([...this.items, ...this.dormant].map((other) => other.id));
     while (ids.has(this.nextId))
       this.nextId = this.nextId >= Number.MAX_SAFE_INTEGER ? 1 : this.nextId + 1;
     boat.id = this.nextId;
     this.nextId = this.nextId >= Number.MAX_SAFE_INTEGER ? 1 : this.nextId + 1;
+    boat.line = line;
+    boat.grounded = !line.afloat;
     this.items.push(boat);
     return boat;
   }
 
-  fits(b, x, y, z, yaw, headroom) {
+  probe(b, x, y, z, yaw, headroom) {
     return (
       !this.items.some((other) => other !== b && hullsOverlap(b, x, z, yaw, other)) &&
-      hullFits(this.store, b, x, y, z, yaw, headroom)
+      inspectHull(this.store, b, x, y, z, yaw, headroom)
     );
   }
 
@@ -296,7 +348,11 @@ export class Boats {
 
   nearHelm() {
     const [x, z] = BOAT_TYPES[this.aboard.type].helm;
-    return Math.hypot(this.deck.x - x, this.deck.z - z) < 1.18;
+    return (
+      Math.hypot(this.deck.x - x, this.deck.z - z) < 1.18 &&
+      standingHeight(this.aboard.type, this.deck.x, this.deck.z) >=
+        BOAT_TYPES[this.aboard.type].seat - 0.85
+    );
   }
 
   hint(player) {
@@ -312,7 +368,8 @@ export class Boats {
         Math.round(Math.abs(this.aboard.speed) * 3.6) +
         ({ kayak: ' km/h · W/S paddle', rowboat: ' km/h · W/S row' }[this.aboard.type] ??
           ' km/h · W/S throttle') +
-        ' · A/D steer · G stand'
+        (this.aboard.grounded || this.aboard.shallow ? ' · Grounded' : '') +
+        ' · A/D steer · V view · G stand'
       );
     return this.nearHelm() ? 'G · Sit at helm   X · Disembark' : 'Walk to the helm   X · Disembark';
   }
@@ -403,29 +460,61 @@ export class Boats {
     };
   }
 
-  waterline(b) {
-    const x = Math.floor(b.x),
-      z = Math.floor(b.z);
-    // Search around the old surface when flowing water rises or drains.
-    for (let y = Math.floor(b.y + 0.5); y >= Math.floor(b.y - 1.6); y--) {
-      const id = this.store.at(x, y, z),
-        fluid = fluidInfo(id);
-      if (fluid?.kind === 'water' && !fluid.falling) return { wet: true, y: y + fluid.height };
-      if (MATERIALS[id]?.solid) return { wet: false, y: y + 1 + 0.22 };
-    }
-    return { wet: false, y: Math.max(0.23, b.y - 1) };
+  view(player, thirdPerson) {
+    if (!this.atHelm) return null;
+    const b = this.aboard,
+      spec = BOAT_TYPES[b.type];
+    const seat = boatPoint(b, ...spec.helm);
+    const eye = [seat.x, b.y + b.bob + spec.seat + 0.91, seat.z];
+    const basis = viewBasis(player.yaw, player.pitch);
+    const cockpit = { eye, basis, showAvatar: false };
+    if (!thirdPerson) return cockpit;
+    const heading = viewBasis(player.yaw, clamp(player.pitch, -0.55, 0.32)).forward;
+    // Orbit the hull at a distance proportional to its length. A cockpit near
+    // the stern would otherwise put the bow out of frame on larger yachts.
+    const range = 2.85 + spec.length * 0.96;
+    const lift = 1.25 + spec.length * 0.23 + (b.type === 'sailboat' ? 2.3 : 0);
+    const focus = [b.x, b.y + spec.deck + (b.type === 'sailboat' ? 2.15 : 0.48), b.z];
+    const desired = focus.map((v, i) => v - heading[i] * range + (i === 1 ? lift : 0));
+    const offset = desired.map((v, i) => v - eye[i]);
+    const length = Math.hypot(...offset);
+    const dir = offset.map((v) => v / length);
+    const hit = traceCells(this.store, eye, dir, length, (id) => MATERIALS[id]?.solid);
+    const reach = hit ? Math.max(0, hit.distance - 0.25) : length;
+    if (reach < 1.4) return cockpit;
+    const chase = eye.map((v, i) => v + dir[i] * reach);
+    // Keep looking ahead when a dock wall retracts the chase camera.
+    const target = focus.map((v, i) => v + heading[i] * 0.8 - chase[i]);
+    return {
+      eye: chase,
+      basis: viewBasis(
+        Math.atan2(target[0], -target[2]),
+        Math.atan2(target[1], Math.hypot(target[0], target[2])),
+      ),
+      showAvatar: true,
+    };
   }
 
-  motion(b, dt, stroke, turn, player) {
+  motion(b, dt, stroke, turn, player, wind) {
     const spec = BOAT_TYPES[b.type];
     const manual = isManual(b.type);
+    const headroom = Math.max(
+      spec.deck + 0.78,
+      b === this.aboard
+        ? 1.78 + (this.atHelm ? spec.seat - 0.6 : standingHeight(b.type, this.deck.x, this.deck.z))
+        : 0,
+    );
     b.waterCheck -= dt;
-    if (b.waterCheck <= 0 || b.line === undefined) {
-      b.line = this.waterline(b);
+    if (b.waterCheck <= 0 || !b.line) {
+      b.line = this.probe(b, b.x, b.y, b.z, b.yaw, headroom);
       b.waterCheck = 0.22;
     }
-    b.y = approach(b.y, b.line.y, dt * 2.4);
-    const drive = b.line.wet && b.occupiedHelm;
+    const center =
+      b.line || surfaceAt(this.store, Math.floor(b.x), Math.floor(b.z), b.y, spec.draft);
+    b.y = approach(b.y, center?.y ?? Math.max(0.23, b.y - 1), dt * 2.4);
+    b.grounded = !b.line?.afloat;
+    const landSpeed = spec.landSpeed ?? 0;
+    const drive = b.occupiedHelm && b.line && (!b.grounded || landSpeed > 0);
     b.turn = drive ? turn : 0;
     b.stroke = drive ? stroke : 0;
     // Feather and recover the blades on every stroke. Refusing thrust leaves
@@ -437,37 +526,62 @@ export class Boats {
     const turnRate = manual ? frequency * b.effort : (drive ? 6 : 0) + speedRatio * 55;
     b.phase = (b.phase + dt * turnRate * (b.stroke < 0 ? -1 : 1)) % TAU;
     b.clock = (b.clock + dt * 2.0) % TAU;
-    b.bob = b.line.wet ? Math.sin(b.clock) * (0.013 + 0.012 * speedRatio) : 0;
+    b.bob = !b.grounded ? Math.sin(b.clock) * (0.013 + 0.012 * speedRatio) : 0;
     b.wakePhase = (b.wakePhase + dt * (0.45 + 1.25 * speedRatio)) % 1;
+    const sailing = b.type === 'sailboat' && !b.grounded && wind?.enabled;
+    const windX = sailing ? wind.x : 0,
+      windZ = sailing ? wind.z : 0;
+    const tailwind = Math.sin(b.yaw) * windX - Math.cos(b.yaw) * windZ;
+    const topSpeed = b.grounded ? landSpeed : spec.speed * clamp(1 + tailwind * 0.055, 0.65, 1.25);
+    if (b.grounded) b.speed = clamp(b.speed, -landSpeed * 0.38, landSpeed);
     if (b.stroke) {
       const drivePulse = manual ? 0.78 + 0.36 * Math.sin(b.phase) ** 2 : 1;
-      const limit = spec.speed * (b.stroke < 0 ? -0.38 : 1);
+      const limit = topSpeed * (b.stroke < 0 ? -0.38 : 1);
       b.speed = approach(b.speed, limit, spec.acceleration * drivePulse * dt);
     } else {
-      b.speed *= Math.exp(-dt * (manual ? 0.52 : 0.34));
+      b.speed *= Math.exp(-dt * (b.grounded ? 3.8 : manual ? 0.52 : 0.34));
       if (Math.abs(b.speed) < 0.035) b.speed = 0;
     }
-    if (!b.line.wet) b.speed = 0;
-    const helmAuthority = manual ? 1 : Math.min(1, speedRatio * 3);
+    const helmAuthority = manual ? 1 : Math.min(1, (3 * Math.abs(b.speed)) / (topSpeed || 1));
     const yawStep = b.turn * (b.speed < -0.05 ? -1 : 1) * helmAuthority * spec.steer * dt;
-    const headroom =
-      b === this.aboard
-        ? 1.78 + (this.atHelm ? spec.deck : standingHeight(b.type, this.deck.x, this.deck.z))
-        : spec.deck + 0.78;
-    if (yawStep && this.fits(b, b.x, b.y, b.z, b.yaw + yawStep, headroom)) {
-      b.yaw = (b.yaw + yawStep) % TAU;
-      if (b === this.aboard) player.yaw += yawStep;
+    // Paddle or fan thrust can pull these hulls onto a level bank. Coasting
+    // or a shove alone stops at the bank; deep-keel boats stay in deep water.
+    const canCross = (line) =>
+      line && (line.afloat || (landSpeed > 0 && drive && (stroke || turn)));
+    if (yawStep) {
+      const line = this.probe(b, b.x, b.y, b.z, b.yaw + yawStep, headroom);
+      if (canCross(line)) {
+        b.yaw = (b.yaw + yawStep) % TAU;
+        b.line = line;
+        if (b === this.aboard) player.yaw += yawStep;
+      }
     }
-    const x = b.x + dt * (Math.sin(b.yaw) * b.speed + b.driftX);
-    const z = b.z + dt * (-Math.cos(b.yaw) * b.speed + b.driftZ);
-    if (x !== b.x || z !== b.z) {
-      if (b.line.wet && this.fits(b, x, b.y, z, b.yaw, headroom)) {
-        b.x = x;
-        b.z = z;
-      } else {
-        b.speed = 0;
-        b.driftX = 0;
-        b.driftZ = 0;
+    if (b.grounded) {
+      b.driftX = 0;
+      b.driftZ = 0;
+    }
+    const vx = Math.sin(b.yaw) * b.speed + b.driftX + windX * 0.065;
+    const vz = -Math.cos(b.yaw) * b.speed + b.driftZ + windZ * 0.065;
+    // Sweep long movements in short increments so a narrow sandbar cannot
+    // be skipped by a fast hull or an external impulse.
+    const steps = Math.ceil((Math.hypot(vx, vz) * dt) / 0.32);
+    for (let i = 0; i < steps; i++) {
+      const x = b.x + (dt * vx) / steps,
+        z = b.z + (dt * vz) / steps;
+      const line = this.probe(b, x, b.y, z, b.yaw, headroom);
+      if (!canCross(line)) {
+        b.speed = b.driftX = b.driftZ = 0;
+        b.shallow = !!line && !line.afloat;
+        break;
+      }
+      b.x = x;
+      b.z = z;
+      b.line = line;
+      b.shallow = false;
+      if (!line.afloat && !b.grounded) {
+        b.grounded = true;
+        b.speed = clamp(b.speed, -landSpeed * 0.38, landSpeed);
+        break;
       }
     }
     const decay = Math.exp(-2.8 * dt);
@@ -475,12 +589,12 @@ export class Boats {
     b.driftZ = Math.abs(b.driftZ) > 0.02 ? b.driftZ * decay : 0;
   }
 
-  step(dt, player, keys) {
+  step(dt, player, keys, wind) {
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     for (const b of this.items) {
       if (b !== this.aboard && Math.hypot(b.x - player.x, b.z - player.z) > 96) continue;
-      this.motion(b, dt, forward, side, player);
+      this.motion(b, dt, forward, side, player, wind);
     }
     const b = this.aboard;
     if (!b) return false;

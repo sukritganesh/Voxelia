@@ -35,13 +35,20 @@ function board(type) {
   assert.equal(fleet.aboard, b);
   assert.equal(fleet.atHelm, false);
   // Walk across the deck if boarding on the opposite side of the helm.
+  if (type === 'cruiser') {
+    // Come aboard at the stern and take the outside steps to the flybridge.
+    assert.ok(fleet.leave(p));
+    Object.assign(p, { x: b.x, z: b.z + spec.length / 2 + 0.5 });
+    assert.ok(fleet.interact(p));
+    for (let i = 0; i < 210 && !fleet.nearHelm(); i++) fleet.step(0.02, p, new Set(['KeyW']));
+  }
   if (!fleet.nearHelm()) fleet.step(0.24, p, new Set(['KeyA']));
   assert.ok(fleet.interact(p));
   assert.ok(fleet.atHelm);
   return { store, fleet, b, p };
 }
 
-test('the five open boats board, accelerate to distinct speed limits and animate while afloat', () => {
+test('all ten hulls board, accelerate to distinct speed limits and animate while afloat', () => {
   const speeds = new Set();
   for (const type of Object.keys(BOAT_TYPES)) {
     const { fleet, b, p } = board(type);
@@ -61,7 +68,7 @@ test('the five open boats board, accelerate to distinct speed limits and animate
     fleet.step(0.03, p, new Set(['KeyW', 'KeyD']));
     assert.ok(b.yaw > yaw);
   }
-  assert.equal(speeds.size, 5);
+  assert.equal(speeds.size, 10);
 });
 
 test('a released helm coasts independently while the player walks across the moving deck', () => {
@@ -137,4 +144,115 @@ test('floating objects receive outward impulses and a saved helmsman follows the
   const returned = new Boats(store, far.snapshot());
   assert.equal(returned.items.length, 1);
   assert.equal(returned.items[0].x, b.x);
+});
+
+test('one shallow tile beneath a bow grounds a keelboat, and filling it refloats the hull', () => {
+  const { store, fleet, b, p } = board('sailboat');
+  const shoal = [Math.floor(b.x), 7, Math.floor(b.z - 5.9)].join(',');
+  store.cells.set(shoal, BLOCK.SAND);
+  const w = new Set(['KeyW']);
+  for (let i = 0; i < 35; i++) fleet.step(0.02, p, w);
+  assert.equal(b.grounded, true);
+  assert.equal(b.speed, 0);
+  assert.equal(b.z, water.z + 0.5);
+  store.cells.delete(shoal);
+  for (let i = 0; i < 40; i++) fleet.step(0.02, p, w);
+  assert.equal(b.grounded, false);
+  assert.ok(b.z < water.z + 0.5);
+});
+
+test('partial-height flowing water floats a jet ski but grounds a deeper speedboat', () => {
+  for (const type of ['pwc', 'speedboat']) {
+    const store = lake(),
+      p = player(),
+      fleet = new Boats(store);
+    store.at = (_x, y) => (y > 8 ? BLOCK.AIR : y === 8 ? BLOCK.WATER_FLOW_4 : BLOCK.SAND);
+    const b = fleet.spawn(type, water, p);
+    assert.ok(b);
+    assert.ok(Math.abs(b.y - (8 + 3 / 7)) < 1e-6);
+    assert.equal(b.grounded, type === 'speedboat');
+    p.x = b.x + BOAT_TYPES[type].width / 2 + 0.2;
+    assert.ok(fleet.interact(p));
+    assert.ok(fleet.interact(p));
+    for (let i = 0; i < 40; i++) fleet.step(0.02, p, new Set(['KeyW']));
+    assert.equal(b.z < water.z + 0.5, type === 'pwc');
+  }
+});
+
+test('every hull spawns on flat land and only the three beachable types travel over it', () => {
+  for (const [type, spec] of Object.entries(BOAT_TYPES)) {
+    const { store, fleet, b, p } = board(type);
+    const dry = (_x, y) => (y < 9 ? BLOCK.SAND : BLOCK.AIR);
+    store.at = dry;
+    const start = b.z;
+    for (let i = 0; i < 90; i++) fleet.step(0.02, p, new Set(['KeyW']));
+    assert.equal(b.grounded, true, type);
+    assert.equal(b.z < start, !!spec.landSpeed, type);
+    assert.equal(b.speed, spec.landSpeed || 0, type);
+    const other = new Boats(store).spawn(type, water, player());
+    assert.ok(other?.grounded, type);
+  }
+});
+
+test('the airboat can cross from water to a bank and back under fan power', () => {
+  const { store, fleet, b, p } = board('airboat');
+  const lakeAt = store.at.bind(store);
+  store.at = (x, y, z) => (z < 16 && y <= 8 ? BLOCK.SAND : lakeAt(x, y, z));
+  for (let i = 0; i < 270; i++) fleet.step(0.02, p, new Set(['KeyW']));
+  assert.equal(b.grounded, true);
+  assert.ok(b.z + BOAT_TYPES.airboat.length / 2 < 16);
+  assert.ok(b.y > 9.2);
+  for (let i = 0; i < 1200 && b.grounded; i++) fleet.step(0.02, p, new Set(['KeyS']));
+  assert.equal(b.grounded, false);
+  assert.ok(b.y < 9.02);
+});
+
+test('sailboats alone make leeway and pick up speed with a following wind', () => {
+  for (const type of ['sailboat', 'cruiser']) {
+    const { fleet, b, p } = board(type),
+      start = b.x;
+    const wind = { enabled: true, x: 2.2, z: -2.8, speed: 3.56 };
+    for (let i = 0; i < 700; i++) fleet.step(0.02, p, new Set(['KeyW']), wind);
+    assert.equal(b.x > start, type === 'sailboat');
+    assert.equal(b.speed > BOAT_TYPES[type].speed, type === 'sailboat');
+    const before = b.x;
+    for (let i = 0; i < 180; i++)
+      fleet.step(0.02, p, new Set(['KeyW']), { ...wind, enabled: false });
+    assert.equal(b.x, before);
+    assert.equal(b.speed, BOAT_TYPES[type].speed);
+  }
+});
+
+test('helm views fit the hull and retract at a wall; standing restores the player camera', () => {
+  const { store, fleet, b, p } = board('sailboat');
+  const helm = fleet.view(p, false),
+    chase = fleet.view(p, true);
+  assert.equal(helm.showAvatar, false);
+  assert.ok(Math.abs(helm.eye[1] - b.y - BOAT_TYPES.sailboat.seat - 0.91) < 0.001);
+  assert.equal(chase.showAvatar, true);
+  assert.ok(chase.eye[2] - b.z > BOAT_TYPES.sailboat.length / 2);
+  for (let y = 8; y < 26; y++)
+    for (let x = water.x - 4; x <= water.x + 4; x++)
+      store.cells.set([x, y, Math.ceil(helm.eye[2])].join(','), BLOCK.STONE);
+  assert.deepEqual(fleet.view(p, true), helm);
+  store.cells.clear();
+  assert.ok(fleet.interact(p));
+  assert.equal(fleet.view(p, true), null);
+});
+
+test('a twelve metre yacht can launch within normal placement reach without overlapping the player', () => {
+  const p = { ...player(), x: water.x + 0.5, z: water.z + 3.4 };
+  const fleet = new Boats(lake());
+  const boat = fleet.spawn('sailboat', water, p);
+  assert.ok(boat);
+  assert.ok(boat.z + BOAT_TYPES.sailboat.length / 2 < p.z - 0.25);
+  assert.ok(fleet.interact(p));
+});
+
+test('a low bridge clears a speedboat but stops the sailing yacht’s mast', () => {
+  const store = lake();
+  store.cells.set('21,15,19', BLOCK.PLANKS);
+  const boats = new Boats(store);
+  assert.equal(boats.spawn('sailboat', water, player()), null);
+  assert.ok(boats.spawn('speedboat', water, player()));
 });
