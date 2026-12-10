@@ -1,4 +1,5 @@
 import { AVATAR, COATS } from './actor-models.js';
+import { ANIMALS } from './animal-traits.js';
 
 // Each box has eight corners indexed by x | y<<1 | z<<2. Emit only the
 // outward faces visible to this camera, batching all characters in one draw.
@@ -36,10 +37,10 @@ function jointFrame(part, pose, frame) {
       yaw += pose.wag;
       break;
     case 'strideL':
-      pitch += pose.stride;
+      pitch += pose.stride + (pose.tuck ?? 0) * Math.sign(-part.pivot[2]);
       break;
     case 'strideR':
-      pitch -= pose.stride;
+      pitch += -pose.stride + (pose.tuck ?? 0) * Math.sign(-part.pivot[2]);
       break;
     case 'leftArm':
       pitch += pose.leftArm;
@@ -51,9 +52,11 @@ function jointFrame(part, pose, frame) {
       break;
     case 'leftLeg':
       pitch += pose.leftLeg;
+      roll -= pose.legSpread ?? 0;
       break;
     case 'rightLeg':
       pitch += pose.rightLeg;
+      roll += pose.legSpread ?? 0;
       break;
   }
   const [x, y, z] = part.pivot;
@@ -62,7 +65,7 @@ function jointFrame(part, pose, frame) {
   const hip = 21 / 32;
   const pz = z * tiltCos + (y - hip) * tiltSin;
   frame[0] = pose.x + x * bodyCos - pz * bodySin;
-  frame[1] = pose.y + hip + (y - hip) * tiltCos - z * tiltSin;
+  frame[1] = pose.y + (pose.bob ?? 0) + hip + (y - hip) * tiltCos - z * tiltSin;
   frame[2] = pose.z + x * bodySin + pz * bodyCos;
   // Columns are the local X, Y and Z axes expressed in world coordinates.
   const cosYaw = Math.cos(yaw),
@@ -100,12 +103,13 @@ function boxHit(origin, direction, lo, hi, limit) {
   return entry;
 }
 
-const animalLo = [-0.55, -0.1, -0.55],
-  animalHi = [0.55, 1, 0.55];
-
 export function animalHitDistance(animal, eye, ray, limit) {
   const relative = [eye[0] - animal.x, eye[1] - animal.y, eye[2] - animal.z];
-  if (boxHit(relative, ray, animalLo, animalHi, limit) === Infinity) return Infinity;
+  const { height } = ANIMALS[animal.species ?? animal.model];
+  // Include the turned head, swinging tail and raised feet at every gait.
+  const r = height + 0.4;
+  if (boxHit(relative, ray, [-r, -0.3, -r], [r, height + 0.4, r], limit) === Infinity)
+    return Infinity;
   const frame = new Float64Array(12),
     origin = [0, 0, 0],
     localRay = [0, 0, 0];
@@ -238,6 +242,20 @@ export class ActorMesh {
     const air = this.jump,
       fly = this.glide,
       wave = Math.sin(this.hover);
+    if (motion.riding)
+      return {
+        ...player,
+        yaw: motion.mountYaw ?? player.yaw,
+        lean: -0.08,
+        leftLeg: 0.38,
+        rightLeg: 0.38,
+        legSpread: 0.87,
+        leftArm: 0.76,
+        rightArm: 0.76,
+        spread: 0.1,
+        look: 0,
+        nod: -(player.pitch ?? 0) * 0.25,
+      };
     return {
       ...player,
       y: player.y - 0.075 * this.landing + 0.025 * wave * fly,
@@ -260,7 +278,13 @@ export class ActorMesh {
       if (Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]) > 40) continue;
       this.actor(coatModel(a), a, eye, motion.sunlight);
     }
-    if (player) this.actor(AVATAR, this.playerPose(player, dt, motion), eye, motion.sunlight);
+    if (player)
+      this.actor(
+        AVATAR,
+        motion.seatedPose ?? this.playerPose(player, dt, motion),
+        eye,
+        motion.sunlight,
+      );
     else this.lastPlayer = null;
     return this.buffer.subarray(0, this.used);
   }
