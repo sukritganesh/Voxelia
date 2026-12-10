@@ -13,13 +13,13 @@ const NEIGHBORS = [
 ];
 
 // Arcade feedback in game metres. Sample the intact cover before editing the crater.
-export function blastImpact(store, player, x, y, z, power) {
+export function blastImpact(store, player, x, y, z, power, scale = 1) {
   if (!player) return null;
   const dx = player.x - (x + 0.5);
   const dy = player.y + 0.85 - (y + 0.5);
   const dz = player.z - (z + 0.5);
   const distance = Math.hypot(dx, dy, dz);
-  const reach = 8 + power;
+  const reach = (8 + power) * scale;
   if (distance >= reach) return null;
   let exposure = 1;
   const samples = Math.ceil(distance * 2);
@@ -35,7 +35,7 @@ export function blastImpact(store, player, x, y, z, power) {
       break;
     }
   }
-  const falloff = (1 - distance / reach) * exposure;
+  const falloff = (1 - distance / reach) * exposure * scale;
   const shove = falloff * (14 + 3 * power);
   const norm = Math.max(distance, 0.25);
   return {
@@ -99,7 +99,14 @@ export class Charges {
     for (const burst of bursts) this.carve(game, burst);
   }
 
+  primeFromBlast(game, x, y, z, distance) {
+    game.editCell(x, y, z, BLOCK.PRIMED_TNT);
+    const key = this.frame?.cellKey(x, y, z) ?? [x, y, z].join(',');
+    this.fuses.set(key, 0.18 + distance * 0.07);
+  }
+
   carve(game, { x, y, z, power }) {
+    game.tools?.burst(x + 0.5, y + 0.5, z + 0.5, 'tnt');
     const radiusSquared = 6 + power * 2;
     const span = Math.floor(Math.sqrt(radiusSquared));
     for (let dy = -span; dy <= span; dy++)
@@ -110,10 +117,7 @@ export class Charges {
           if (!inBounds(cell, game.store)) continue;
           const id = game.store.at(cell.x, cell.y, cell.z);
           if (id === BLOCK.TNT) {
-            game.editCell(cell.x, cell.y, cell.z, BLOCK.PRIMED_TNT);
-            const key =
-              this.frame?.cellKey(cell.x, cell.y, cell.z) ?? [cell.x, cell.y, cell.z].join(',');
-            this.fuses.set(key, 0.18 + Math.hypot(dx, dy, dz) * 0.07);
+            this.primeFromBlast(game, cell.x, cell.y, cell.z, Math.hypot(dx, dy, dz));
           } else if (id !== BLOCK.AIR && (id !== BLOCK.PRIMED_TNT || (!dx && !dy && !dz))) {
             game.removeAt({ ...cell, id });
           }

@@ -31,6 +31,11 @@ export function nearbyLampSeeds(store, origin) {
       }
     }
   }
+  for (const [wx, wy, wz] of store.fires?.lights() ?? []) {
+    const x = wx - ox, y = wy - oy, z = wz - oz;
+    if (x >= 0 && x < EDGE && y >= 0 && y < EDGE && z >= 0 && z < EDGE)
+      seeds.push([x + z * EDGE + y * LAYER, 7]);
+  }
   return seeds;
 }
 
@@ -139,11 +144,12 @@ export class LampField {
 
   update(store, eye) {
     const origin = eye.map((v) => Math.round(v / 8) * 8 - EDGE / 2);
-    if (!this.dirty && this.edits === store.edits && this.origin.every((v, i) => v === origin[i]))
+    if (!this.dirty && this.fireRevision === store.fires?.revision && this.edits === store.edits && this.origin.every((v, i) => v === origin[i]))
       return;
     this.dirty = false;
     this.origin = origin;
     this.edits = store.edits;
+    this.fireRevision = store.fires?.revision;
     const seeds = nearbyLampSeeds(store, origin);
     this.active = seeds.length > 0;
     this.fallback = null;
@@ -159,7 +165,7 @@ export class LampField {
         const x = origin[0] + (cell & 63),
           y = origin[1] + (cell >> 12),
           z = origin[2] + ((cell >> 6) & 63);
-        const [dx, dy, dz] = MATERIALS[store.at(x, y, z)].light.offset;
+        const [dx, dy, dz] = MATERIALS[store.at(x, y, z)].light?.offset ?? [0.5, 0.5, 0.5];
         const dist = Math.hypot(x + dx - eye[0], y + dy - eye[1], z + dz - eye[2]) / radius;
         if (dist < best) {
           this.fallback = [x + dx, y + dy, z + dz, -radius];
