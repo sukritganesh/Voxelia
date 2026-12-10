@@ -315,6 +315,8 @@ export function buildMesh(store, cx, cz) {
         }
     }
   const output = [];
+  const glass = [];
+  const signals = [];
   const shades = [1, 1, 1, 1];
   // Only the surface, structures, and modified sections can contain visible
   // faces. Retain seven lower halo layers for water-depth shading at seams.
@@ -342,16 +344,25 @@ export function buildMesh(store, cx, cz) {
           const id = halo[cell];
           if (id === BLOCK.AIR) continue;
           if (MATERIALS[id].fixture) {
+            if (MATERIALS[id].signal) {
+              const lift = id === BLOCK.BEACON ? 0.73 : 0.54;
+              signals.push([cx * N + x + 0.5, y + lift, cz * N + z + 0.5, id]);
+            }
             shades.fill(1);
             for (const { material, lo, hi } of fixtureBoxes(id)) {
               for (let face = 0; face < 6; face++) {
+                // Hide shared edges between coplanar panels in adjacent cells.
+                const axis = MATERIALS[id].thinAxis;
+                if (axis !== undefined && Math.floor(face / 2) !== axis &&
+                    halo[cell + NORMAL_OFFSETS[face]] === id) continue;
                 const corners = FACES[face][1].map((p) => p.map((n, i) => (n ? hi[i] : lo[i])));
                 // Keep a consistent texel size on chair legs, flues, and narrow rails.
                 const uv = corners.map((p) => [
                   face < 2 ? p[2] : p[0],
                   face === 2 || face === 3 ? p[2] : p[1],
                 ]);
-                appendQuad(output, corners, x, y, z, face, material, shades, uv);
+                const buffer = material === BLOCK.GLASS ? glass : output;
+                appendQuad(buffer, corners, x, y, z, face, material, shades, uv);
               }
             }
             continue;
@@ -381,10 +392,16 @@ export function buildMesh(store, cx, cz) {
               const corner = +occludes[halo[other + da + db]];
               shades[i] = AO[sideA && sideB ? 3 : sideA + sideB + corner] ?? 1;
             }
-            appendQuad(output, corners, x, y, z, f, id, shades);
+            appendQuad(id === BLOCK.GLASS ? glass : output, corners, x, y, z, f, id, shades);
           }
         }
       }
   }
-  return new Float32Array(output);
+  // Opaque surfaces and glazing share one GPU buffer, with glass drawn after actors.
+  const data = new Float32Array(output.length + glass.length);
+  data.set(output);
+  data.set(glass, output.length);
+  data.glassStart = output.length / 8;
+  data.signals = signals;
+  return data;
 }

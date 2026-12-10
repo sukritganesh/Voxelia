@@ -1,4 +1,4 @@
-import { MATERIALS, WORLD_SIZE, WORLD_HEIGHT } from './terrain.js';
+import { MATERIALS, CHUNK_SIZE, WORLD_SIZE, WORLD_HEIGHT } from './terrain.js';
 import { COATS } from './actor-models.js';
 import { animalHitDistance } from './actor-mesh.js';
 import { fluidInfo } from './fluid-catalog.js';
@@ -19,9 +19,16 @@ function seeded(text) {
   };
 }
 
+// The airport's graded turf shares the same material as nearby wild meadows.
+// Use the surveyed, chunk-local footprint mask for natural wildlife.
+function onAirfield(store, x, z) {
+  const chunk = store.chunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
+  return !!chunk?.base.cleared?.[(x & (CHUNK_SIZE - 1)) + (z & (CHUNK_SIZE - 1)) * CHUNK_SIZE];
+}
+
 // Check the footprint, including its downhill edge. One-block terraces are
 // traversable; liquid, sheer drops and obstructed headroom turn an animal back.
-function footing(store, x, z, reference, drop = 1) {
+function footing(store, x, z, reference, drop, avoidAirfield) {
   const left = Math.floor(x - 0.37),
     right = Math.floor(x + 0.37),
     back = Math.floor(z - 0.37),
@@ -33,6 +40,7 @@ function footing(store, x, z, reference, drop = 1) {
     highest = -1;
   for (let cx = left; cx <= right; cx++)
     for (let cz = back; cz <= front; cz++) {
+      if (avoidAirfield && onAirfield(store, cx, cz)) return null;
       let found = false;
       for (let y = Math.min(height - 1, reference + 1); y >= Math.max(1, reference - drop); y--) {
         const floor = store.at(cx, y - 1, cz);
@@ -85,7 +93,15 @@ function lineOfSight(store, from, to) {
   );
 }
 
-function findSite(store, x, z, radius, observer, used = []) {
+function findSite(
+  store,
+  x,
+  z,
+  radius,
+  observer,
+  used = [],
+  avoidAirfield = !!store.terrain.airport,
+) {
   const cx = Math.floor(x),
     cz = Math.floor(z);
   let best = null,
@@ -99,8 +115,10 @@ function findSite(store, x, z, radius, observer, used = []) {
         if (!withinMap(store, px, pz)) continue;
         if (used.some((a) => Math.hypot(a.x - px, a.z - pz) < 1.8)) continue;
         if (observer && Math.hypot(observer.x - px, observer.z - pz) < 2) continue;
-        const height = store.terrain.getColumn(px, pz).height;
-        const y = footing(store, px, pz, height + 1, 3);
+        const column = store.terrain.getColumn(px, pz);
+        if (avoidAirfield && column.clear) continue;
+        // Candidate sites are centered, so their entire footprint fits this column.
+        const y = footing(store, px, pz, column.height + 1, 3, false);
         if (y === null) continue;
         const site = { x: px, y, z: pz };
         let score = dx * dx + dz * dz;
@@ -198,6 +216,17 @@ function restoreAnimal(store, seed, data, custom) {
   const a = animal(data.id, { x, y, z }, data.species, seeded(seed + '/' + data.id), data.yaw);
   a.homeX = data.homeX;
   a.homeZ = data.homeZ;
+  // An older save can have a welcome animal on what is now a runway.
+  if (
+    !custom &&
+    store.terrain.airport &&
+    (onAirfield(store, Math.floor(x), Math.floor(z)) ||
+      onAirfield(store, Math.floor(a.homeX), Math.floor(a.homeZ)))
+  ) {
+    const site = findSite(store, a.homeX, a.homeZ, 12);
+    if (!site) return null;
+    Object.assign(a, site, { homeX: site.x, homeZ: site.z });
+  }
   if (Number.isInteger(data.coat) && COATS[a.species][data.coat]) a.coat = data.coat;
   return a;
 }
@@ -456,15 +485,15 @@ export class Wildlife {
   update(dt, player) {
     this.populate(player);
     this.animals.length = 0;
-    const step = (a) => {
+    const step = (a, avoidAirfield) => {
       if (!a || Math.hypot(a.x - player.x, a.z - player.z) > 40) return;
       const { store } = this;
       // Refresh support even while idle so digging or placing under a creature takes effect.
-      let y = footing(store, a.x, a.z, a.y);
+      let y = footing(store, a.x, a.z, a.y, 1, avoidAirfield);
       if (y === null) {
-        y = footing(store, a.x, a.z, a.y, 8);
+        y = footing(store, a.x, a.z, a.y, 8, avoidAirfield);
         if (y === null) {
-          const site = findSite(store, a.homeX, a.homeZ, 3);
+          const site = findSite(store, a.homeX, a.homeZ, 3, null, [], avoidAirfield);
           if (!site) return;
           Object.assign(a, site);
           y = site.y;
@@ -480,7 +509,7 @@ export class Wildlife {
         speed = SPEED[a.species];
         const x = a.x + Math.sin(a.yaw) * speed * dt,
           z = a.z - Math.cos(a.yaw) * speed * dt;
-        const next = footing(store, x, z, a.y);
+        const next = footing(store, x, z, a.y, 1, avoidAirfield);
         if (
           next === null ||
           this.animals.some(
@@ -511,9 +540,10 @@ export class Wildlife {
     for (let dz = -3; dz <= 3; dz++)
       for (let dx = -3; dx <= 3; dx++) {
         const residents = this.placedAreas.get(cx + dx + ',' + (cz + dz));
-        if (residents) for (const a of residents) step(a);
+        if (residents) for (const a of residents) step(a, false);
       }
-    for (const a of this.welcome) step(a);
-    for (const a of this.regions.values()) step(a);
+    const avoidAirfield = !!this.store.terrain.airport;
+    for (const a of this.welcome) step(a, avoidAirfield);
+    for (const a of this.regions.values()) step(a, avoidAirfield);
   }
 }

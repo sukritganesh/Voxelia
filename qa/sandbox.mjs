@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { verifyLighting } from './lighting.mjs';
+import { verifyAirfieldLighting } from './airfield-lighting.mjs';
 
 // A small authored pool gives both versions the same one-metre bank. Everything
 // below runs in an isolated browser profile and uses ordinary gameplay input.
@@ -155,6 +156,7 @@ export async function verifySandbox(browser) {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Return to launcher' }).click();
     await verifyLighting(page);
+    await verifyAirfieldLighting(page);
     assert.deepEqual(errors, []);
     console.log(
       'Passed pool exit, FPS, both camera modes, palette assignment, graphics profiles, and saved loadout.',

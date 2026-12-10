@@ -34,6 +34,10 @@ Press **M** to open the world atlas, select a landmark on the relief map, and ch
 
 ![World atlas with a saved camp on Tahoe’s west shore](docs/images/world-atlas.webp)
 
+The airport preview on this branch adds **Lake Tahoe Airport (KTVL)**. In the Tahoe atlas, choose **Lake Tahoe Airport → Travel here** to stand on the apron facing the terminal. The 2.60 km runway, parallel taxiway, displaced thresholds, and fourteen lidar-derived buildings share the basin’s one-metre grid. Fly above the field with **F** and **Space**, or set the world clock after sunset to see the edge lights and rotating beacon. [Airfield reconstruction and sources](docs/lake-tahoe-airport.md)
+
+![Lake Tahoe Airport runway, taxiways and west-side buildings from the air in Voxelia](docs/images/tahoe-airport.webp)
+
 The mapped area is roughly 49 × 78 km, including the entire Lake Tahoe watershed and the Upper Truckee headwaters. A 32 m regional elevation grid, 4 m airborne lidar inset around Emerald Bay, and multibeam sonar supply the shape of the basin. The deepest modeled water column is 499 m. Voxel trees and surface materials are generated. Beyond the survey, the terrain transitions into the seeded world. The height grids ship with the game and load when you enter a Tahoe world. [Data sources, coverage and accuracy](docs/tahoe-survey.md)
 
 The game uses WebGL and a keyboard and mouse. The server listens on the loopback interface. All game code, fonts, and artwork ship in the repository, so the game also runs offline. Starting the game requires no package installation.

@@ -3,7 +3,20 @@ import { BLOCK } from './terrain.js';
 // A 16×16 face grid gives cut stone, wood grain, and manufactured seams a
 // consistent scale with existing blocks. Lighting is applied by the caller.
 export const materialPatterns = `
-  if (id == ${BLOCK.TNT} || id == ${BLOCK.PRIMED_TNT}) {
+  if (id == ${BLOCK.ASPHALT} || id == ${BLOCK.WHITE_PAINT} || id == ${BLOCK.YELLOW_PAINT}) {
+    if (f != 2) color = baseColor(${BLOCK.ASPHALT});
+    pattern *= .55;
+    if (grain > .93) color *= 1.09;
+  } else if (id == ${BLOCK.CONCRETE}) {
+    pattern *= .4;
+    vec2 seam = mod(world.xz, 5.);
+    if (f == 2 && min(seam.x,seam.y) < .045) color *= .76;
+  } else if (id == ${BLOCK.METAL_SIDING} || id == ${BLOCK.GREEN_SIDING}) {
+    float across = f == 0 || f == 1 ? world.z : world.x;
+    float ribs = cos(6.283185 * fract(across) * 5.);
+    color *= .92 + .13*ribs*(1.-smoothstep(12.,50.,length(offset)));
+    pattern *= .14;
+  } else if (id == ${BLOCK.TNT} || id == ${BLOCK.PRIMED_TNT}) {
     if (f == 2 || f == 3) {
       vec2 cap = mod(pix, 5.);
       color = cap.x < 1. || cap.y < 1. ? vec3(.32,.15,.12) : vec3(.69,.27,.20);

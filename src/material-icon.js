@@ -1,5 +1,5 @@
 import { workshopIcon } from './workshop-icon.js';
-import { BLOCK } from './terrain.js';
+import { BLOCK, MATERIALS } from './terrain.js';
 
 const tiles = {
   earth: ['M1 2h2v1H1zM5 5h2v1H5zM0 7h1v1H0z', 'M4 1h1v1H4zM2 5h1v1H2z'],
@@ -49,6 +49,11 @@ const texture = {
   [BLOCK.SAND]: 'sand',
   [BLOCK.STONE]: 'stone',
   [BLOCK.GRAVEL]: 'gravel',
+  [BLOCK.ASPHALT]: 'gravel',
+  [BLOCK.CONCRETE]: 'stone',
+  [BLOCK.METAL_SIDING]: 'steel',
+  [BLOCK.GREEN_SIDING]: 'steel',
+  [BLOCK.GLASS]: 'glazed',
   [BLOCK.WATER]: 'ripple',
   [BLOCK.WOOD]: 'bark',
   [BLOCK.LEAVES]: 'leaf',
@@ -146,8 +151,9 @@ export function materialIcon(material) {
       '<path fill="none" stroke="#91a197" stroke-dasharray="2 2" d="m16 2 14 7v14l-14 7-14-7V9z"/>';
   else if (!art) {
     const pattern = texture[id] || 'stone';
+    const painted = id === BLOCK.WHITE_PAINT || id === BLOCK.YELLOW_PAINT;
     const cap = id === BLOCK.GRASS || id === BLOCK.MEADOW_TURF ? color : null;
-    const side = cap ? '#916f4b' : color;
+    const side = cap ? '#916f4b' : painted ? MATERIALS[BLOCK.ASPHALT].color : color;
     const end = id === BLOCK.WOOD || id === BLOCK.BIRCH_WOOD;
     const endColor = id === BLOCK.BIRCH_WOOD ? '#c8a573' : '#b09369';
     art =

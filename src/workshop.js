@@ -1,3 +1,4 @@
+import { addAirfieldModels } from './airfield-materials.js';
 import { BLOCK, MATERIALS, WORLD_HEIGHT, WORLD_SIZE } from './terrain.js';
 import { FLOOR_SUPPORT, WALL_SUPPORTS } from './outdoor-catalog.js';
 import { addOutdoorModels } from './outdoor-models.js';
@@ -11,6 +12,7 @@ function model(name, design) {
   models[name] = boxes;
 }
 addOutdoorModels(model);
+addAirfieldModels(model);
 model('anvil', (b) => {
   b('BASALT', 3, 0, 3, 10, 2, 10);
   b('STEEL', 4, 2, 4, 8, 2, 8);
@@ -120,7 +122,10 @@ export function placementCells(x, y, z, id, yaw, target) {
     return [{ x, y, z, id: base + turn }];
   }
   if (MATERIALS[id].support) return [{ x, y, z, id }];
-  const rotation = (Math.round(yaw / (Math.PI / 2)) + 2 + 4) % 4;
+  const quarterTurns = Math.round(yaw / (Math.PI / 2)) + 2;
+  const rotation = ((quarterTurns % 4) + 4) % 4;
+  if (id === BLOCK.METAL_PLATE) return [{ x, y, z, id }];
+  if (MATERIALS[id].thinAxis !== undefined) return [{ x, y, z, id: id + (rotation % 2) }];
   return objectCells(x, y, z, MATERIALS[id].fixture ? id + rotation : id);
 }
 

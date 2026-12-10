@@ -208,7 +208,7 @@ export function mountTravelPanel(host, game, world, store, resume) {
     try {
       const yaw =
         selected?.lookX === undefined ? undefined : Math.atan2(selected.lookX, -selected.lookZ);
-      await game.travelTo(x.value.trim(), z.value.trim(), yaw);
+      await game.travelTo(x.value.trim(), z.value.trim(), yaw, selected?.pitch);
       resume();
     } catch (e) {
       error.textContent = e.message || 'Could not load this destination.';

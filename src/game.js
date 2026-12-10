@@ -1,3 +1,5 @@
+import { traceCells } from './voxel-ray.js';
+import { overlapsPanel } from './airfield-materials.js';
 import { FluidSimulation, sampleFluid } from './fluids.js';
 import { fluidInfo } from './fluid-catalog.js';
 import { WorldClock } from './world-clock.js';
@@ -70,28 +72,8 @@ const keysUsed = new Set([
   'ArrowDown',
 ]);
 
-// Walk the exact sequence of intersected voxels. The last empty cell supplies
-// the placement face even at negative-facing or axis-aligned intersections.
 export function traceBlock(store, eye, ray, reach = 7, includeLiquids = false) {
-  const cell = eye.map(Math.floor),
-    step = ray.map(Math.sign);
-  const delta = ray.map((d) => (d === 0 ? Infinity : Math.abs(1 / d)));
-  const next = ray.map((d, i) =>
-    d === 0 ? Infinity : ((d > 0 ? cell[i] + 1 : cell[i]) - eye[i]) / d,
-  );
-  let previous = null;
-  for (let distance = 0; distance <= reach; ) {
-    const [x, y, z] = cell;
-    const id = store.at(x, y, z);
-    if (id !== BLOCK.AIR && (includeLiquids || !fluidInfo(id)))
-      return { x, y, z, id, previous, distance };
-    previous = { x, y, z };
-    const axis = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : next[1] < next[2] ? 1 : 2;
-    distance = next[axis];
-    next[axis] += delta[axis];
-    cell[axis] += step[axis];
-  }
-  return null;
+  return traceCells(store, eye, ray, reach, (id) => includeLiquids || !fluidInfo(id));
 }
 
 // Third-person picking starts at the crosshair, but the head must also be able
@@ -544,7 +526,7 @@ export class Game {
     return savedAnimals;
   }
 
-  async travelTo(xValue, zValue, yaw) {
+  async travelTo(xValue, zValue, yaw, pitch = -0.14) {
     const frame = this.store.frame;
     const x = coordinate(xValue, frame),
       z = coordinate(zValue, frame);
@@ -570,7 +552,7 @@ export class Game {
       p.y = landing.y;
       if (Number.isFinite(yaw)) {
         p.yaw = yaw;
-        p.pitch = -0.14;
+        p.pitch = pitch;
       }
       this.velocity = 0;
       this.grounded = false;
@@ -656,7 +638,11 @@ export class Game {
     for (let cy = Math.floor(y + 0.00001); cy <= Math.floor(y + HEIGHT - 0.00001); cy++) {
       for (let cz = Math.floor(z - HALF_WIDTH); cz <= Math.floor(z + HALF_WIDTH); cz++) {
         for (let cx = Math.floor(x - HALF_WIDTH); cx <= Math.floor(x + HALF_WIDTH); cx++) {
-          if (MATERIALS[this.store.at(cx, cy, cz)].solid) return true;
+          const material = MATERIALS[this.store.at(cx, cy, cz)];
+          if (
+            material.solid &&
+            overlapsPanel(material, x - cx, z - cz, HALF_WIDTH, y - cy, y + HEIGHT - cy)
+          ) return true;
         }
       }
     }
@@ -666,8 +652,8 @@ export class Game {
   move(axis, amount) {
     if (!amount) return true;
     // Test intermediate cells when high-speed flight and a blast coincide.
-    while (Math.abs(amount) > 0.8) {
-      const segment = 0.8 * Math.sign(amount);
+    while (Math.abs(amount) > 0.5) {
+      const segment = 0.5 * Math.sign(amount);
       if (!this.move(axis, segment)) return false;
       amount -= segment;
     }
@@ -848,12 +834,13 @@ export class Game {
     if (material.support) {
       const [dx, dy, dz] = material.support;
       if (!supportsAttachment(this.store.at(cell.x + dx, cell.y + dy, cell.z + dz))) return false;
-      if (material.light && fluidInfo(previous)) return false;
+      if ((material.light || material.signal) && fluidInfo(previous)) return false;
     }
     const p = this.player,
       { x, y, z } = cell;
     return !(
-      MATERIALS[cell.id].solid &&
+      material.solid &&
+      overlapsPanel(material, p.x - x, p.z - z, HALF_WIDTH, p.y - y, p.y + HEIGHT - y) &&
       x + 1 > p.x - HALF_WIDTH &&
       x < p.x + HALF_WIDTH &&
       z + 1 > p.z - HALF_WIDTH &&
