@@ -212,3 +212,107 @@ test('an excessive angle of attack stalls the wing, and releasing the stick lets
   assert.ok(!plane.stall && plane.speed > AIRCRAFT_TYPES.trainer.stall);
   assert.ok(plane.y < startHeight);
 });
+
+test('wind translates the airborne flight path in world axes without changing airspeed or taxiing', () => {
+  const wind = { enabled: true, x: 2, z: -1, speed: Math.sqrt(5) };
+  for (const grounded of [false, true]) {
+    const baseline = scene('mustang'),
+      windy = scene('mustang');
+    for (const { plane } of [baseline, windy]) {
+      if (!grounded) Object.assign(plane, { grounded, y: 120, speed: 54, throttle: 0.55 });
+      plane.yaw = -0.71;
+    }
+    for (let i = 0; i < 30; i++) {
+      baseline.fleet.update(0.04, baseline.player, new Set(), { ...wind, enabled: false });
+      windy.fleet.update(0.04, windy.player, new Set(), wind);
+    }
+    assert.ok(Math.abs(windy.plane.x - baseline.plane.x - (grounded ? 0 : 2.4)) < 1e-7);
+    assert.ok(Math.abs(windy.plane.z - baseline.plane.z - (grounded ? 0 : -1.2)) < 1e-7);
+    assert.equal(windy.plane.speed, baseline.plane.speed);
+  }
+});
+
+function testTerrainTool(type, button) {
+  const { store, fleet, plane, player } = scene(type);
+  store.contains = (x, y, z) => y >= 0 && y < store.height && store.frame.contains(x, z);
+  const removed = [],
+    bursts = [];
+  const game = {
+    store,
+    player,
+    tools: { burst: (...args) => bursts.push(args) },
+    removeAt(cell) {
+      removed.push(cell);
+      store.extra.set([cell.x, cell.y, cell.z].join(','), BLOCK.AIR);
+    },
+  };
+  Object.assign(plane, { y: 53, speed: 30, path: -0.19, pitch: -0.76, grounded: false });
+  assert.equal(fleet.fire(button), button === 0);
+  assert.equal(fleet.payloads.shots.length, 1);
+  fleet.fire(button);
+  assert.equal(fleet.payloads.shots.length, 1, 'immediate repeated clicks are rate limited');
+  // The pilot can get out and the previously released tool still travels.
+  fleet.leaveForTravel();
+  fleet.planes.length = 0;
+  for (let i = 0; i < 180 && fleet.payloads.shots.length; i++)
+    fleet.update(0.05, player, undefined, undefined, game);
+  assert.equal(fleet.payloads.shots.length, 0);
+  return { removed, bursts };
+}
+
+test('cosmetic tracers have no world impact; each alternate tool carves its own bounded voxel footprint', () => {
+  const tracer = testTerrainTool('mustang', 0);
+  assert.deepEqual(tracer, { removed: [], bursts: [] });
+  for (const [type, kind, radius] of [
+    ['jet', 'missile', 4],
+    ['mustang', 'rocket', 2],
+    ['fortress', 'bomb', 3],
+  ]) {
+    const { removed, bursts } = testTerrainTool(type, 2);
+    assert.equal(bursts.length, 1);
+    assert.equal(bursts[0][3], kind);
+    const [x, y, z] = bursts[0].slice(0, 3).map(Math.floor);
+    assert.ok(removed.length > 5);
+    const reach = Math.max(
+      ...removed.map((cell) => Math.hypot(cell.x - x, cell.y - y, cell.z - z)),
+    );
+    assert.equal(reach, radius);
+  }
+  const old = scene('biplane');
+  assert.equal(old.fleet.fire(2), false);
+  assert.equal(old.fleet.payloads.shots.length, 0);
+});
+
+test('aircraft saves preserve high jet speed, unmoved payloads in a new coordinate frame and occupied cockpits', () => {
+  const { plane, fleet, store } = scene('jet');
+  Object.assign(plane, { y: 180, grounded: false, speed: 169, throttle: 1, engine: 0.98 });
+  fleet.fire(2);
+  const position = { ...fleet.payloads.shots[0] },
+    data = fleet.snapshot();
+  store.frame.setOrigin({ x: 4096n, z: -4096n });
+  const loaded = new AircraftFleet(store, data);
+  assert.equal(loaded.pilot.speed, 169);
+  assert.equal(loaded.pilot.engine, 0.98);
+  assert.equal(loaded.payloads.shots[0].x, position.x - 4096);
+  assert.equal(loaded.payloads.shots[0].z, position.z + 4096);
+  assert.equal(loaded.payloads.shots[0].vx, position.vx);
+});
+
+test('each airframe has its own staggered crash signature with flame, smoke, embers and tumbling material', () => {
+  const signatures = new Set();
+  for (const type of Object.keys(AIRCRAFT_TYPES)) {
+    const { fleet, plane, player } = scene(type);
+    fleet.impact(plane, [plane.x, plane.y, plane.z], player);
+    const sources = new Set(fleet.effects.map((p) => [p.x, p.y, p.z].join(',')));
+    assert.ok(sources.size >= 2);
+    assert.ok(fleet.effects.some((p) => p.age < 0));
+    assert.deepEqual(
+      new Set(fleet.effects.map((p) => p.kind)),
+      new Set(['fire', 'smoke', 'ember', 'debris']),
+    );
+    signatures.add([...sources].join(' '));
+    for (let i = 0; i < 90; i++) fleet.update(0.05, player);
+    assert.equal(fleet.effects.length, 0);
+  }
+  assert.equal(signatures.size, Object.keys(AIRCRAFT_TYPES).length);
+});

@@ -1,3 +1,5 @@
+import { crashEffects, updateCrashEffects, drawCrashEffects } from './aircraft-effects.js';
+import { AircraftPayloads } from './aircraft-payloads.js';
 import { MATERIALS } from './terrain.js';
 import { fluidInfo } from './fluid-catalog.js';
 import { overlapsPanel } from './airfield-materials.js';
@@ -6,7 +8,7 @@ import {
   AIRCRAFT_TYPES,
   aircraftAxes,
   drawAircraft,
-  meshBox,
+  wingSection,
   worldPoint,
 } from './aircraft-models.js';
 export { AIRCRAFT_TYPES };
@@ -32,6 +34,7 @@ function makeAircraft(type, x, y, z, yaw, id) {
     speed: 0,
     path: 0,
     throttle: 0,
+    engine: 0,
     prop: 0,
     stickRoll: 0,
     stickPitch: 0,
@@ -64,19 +67,41 @@ function makeSensors(type) {
       body.push([x, height, z - chord], [x, height, z], [x, height, z + chord]);
     }
   };
-  wing(d.wing, d.span, type === 'biplane' ? -0.92 : -0.52);
+  if (d.payload) {
+    for (const side of [-1, 1]) {
+      const n = Math.ceil(d.span / 1.3);
+      for (let i = 0; i <= n; i++) {
+        const t = i / n,
+          { z, chord } = wingSection(d, t),
+          x = (side * t * d.span) / 2;
+        for (let k = 0, count = Math.ceil(chord / 0.7); k <= count; k++)
+          body.push([x, d.wing, z + chord * (k / count - 0.5)]);
+      }
+      if (type === 'fortress') {
+        for (const f of [0.28, 0.61]) body.push([side * d.span * 0.5 * f, -0.5, -2.35 + f]);
+      }
+      if (type === 'jet') body.push([side * 1.32, 2.05, tail - 1.9]);
+    }
+    body.push([0, d.eye + 0.31, d.seatZ], [0, type === 'fortress' ? 2.8 : 1.46, tail - 1.25]);
+  } else wing(d.wing, d.span, type === 'biplane' ? -0.92 : -0.52);
   if (type === 'biplane') wing(-0.45, d.span * 0.93, -0.45);
-  wing(0.22, 3.85, tail - 0.86);
+  wing(
+    0.22,
+    d.payload ? d.span * (type === 'jet' ? 0.58 : 0.37) : 3.85,
+    tail - (d.payload ? 1.3 : 0.86),
+  );
   for (let z = nose; z < tail; z += 0.65) {
-    const w = 0.45 * (z < 1.55 ? 1 : (tail - z) / (tail - 1.55));
+    const w =
+      (type === 'fortress' ? 0.98 : type === 'jet' ? 0.85 : 0.45) *
+      (z < 1.55 ? 1 : (tail - z) / (tail - 1.55));
     body.push([-w, -0.32, z], [w, -0.32, z], [0, 0.36, z]);
   }
   body.push([0, 1.13, tail - 0.4], [0, 0, nose - 0.4]);
   return {
     body,
     wheels: [
-      [-1.22, -d.gear, d.mainZ],
-      [1.22, -d.gear, d.mainZ],
+      [-(d.track ?? 1.22), -d.gear, d.mainZ],
+      [d.track ?? 1.22, -d.gear, d.mainZ],
       [0, -d.gear + (d.tailwheel ? 0.56 : 0), d.tailwheel ? tail - 0.62 : nose + 0.67],
     ],
   };
@@ -152,14 +177,15 @@ function aerodynamics(a, dt, keys) {
   a.rudder = approach(a.rudder, axis(keys, 'ArrowRight', 'ArrowLeft'), 7, dt);
   a.mouseRoll *= Math.exp(-2.25 * dt);
   a.mousePitch *= Math.exp(-2.25 * dt);
-  a.prop = (a.prop + dt * (7 + a.throttle * 72)) % TAU;
+  a.engine = d.spool ? approach(a.engine, a.throttle, d.spool, dt) : a.throttle;
+  a.prop = (a.prop + dt * (7 + a.engine * 72)) % TAU;
   const effectiveness = clamp(a.speed / d.stall, 0.18, 1.28);
   if (a.grounded) {
     const brake = keys.has('Space') ? 6.3 : 0;
     a.speed = Math.max(
       0,
       a.speed +
-        dt * (d.power * a.throttle - 0.25 - brake - d.power * 0.8 * (a.speed / d.cruise) ** 2),
+        dt * (d.power * a.engine - 0.25 - brake - d.power * 0.8 * (a.speed / d.cruise) ** 2),
     );
     a.yaw += (a.rudder + 0.55 * a.stickRoll) * clamp(a.speed * 0.14, 0, 0.72) * dt;
     const trim = d.tailwheel ? 0.1 * (1 - clamp(a.speed / d.stall, 0, 1)) : 0;
@@ -188,7 +214,7 @@ function aerodynamics(a, dt, keys) {
       d.power * (0.79 * (a.speed / d.cruise) ** 2 + 0.18 * cl * cl * ratio * ratio) +
       (a.stall ? 0.9 : 0);
     a.speed = clamp(
-      a.speed + (d.power * a.throttle - drag - G * Math.sin(a.path)) * dt,
+      a.speed + (d.power * a.engine - drag - G * Math.sin(a.path)) * dt,
       4,
       1.62 * d.cruise,
     );
@@ -222,7 +248,7 @@ function aerodynamics(a, dt, keys) {
   a.yaw %= TAU;
 }
 
-function advance(store, a, dt, keys) {
+function advance(store, a, dt, keys, wind) {
   const old = [a.x, a.y, a.z];
   const wasGrounded = a.grounded;
   aerodynamics(a, dt, keys);
@@ -231,6 +257,10 @@ function advance(store, a, dt, keys) {
   a.x += Math.sin(a.yaw) * track;
   a.y += a.speed * Math.sin(a.path) * dt;
   a.z -= Math.cos(a.yaw) * track;
+  if (!a.grounded && wind?.enabled) {
+    a.x += wind.x * dt;
+    a.z += wind.z * dt;
+  }
   let floor = -Infinity,
     liquid = false;
   for (const p of sensors[a.type].wheels) {
@@ -288,6 +318,7 @@ const fields = [
   'speed',
   'path',
   'throttle',
+  'engine',
   'prop',
   'grounded',
 ];
@@ -332,14 +363,20 @@ function unpack(record, store) {
   const bounds = {
     pitch: 1.17,
     bank: 1.4,
-    speed: 110,
+    speed: 1.62 * AIRCRAFT_TYPES[a.type].cruise,
     path: 1.31,
     throttle: 1,
+    engine: 1,
     prop: TAU,
   };
   for (const [key, max] of Object.entries(bounds))
     if (finite(record[key]))
-      a[key] = clamp(record[key], ['speed', 'throttle', 'prop'].includes(key) ? 0 : -max, max);
+      a[key] = clamp(
+        record[key],
+        ['speed', 'throttle', 'engine', 'prop'].includes(key) ? 0 : -max,
+        max,
+      );
+  if (!finite(record.engine)) a.engine = a.throttle;
   a.grounded = record.grounded !== false;
   return a;
 }
@@ -350,6 +387,7 @@ export class AircraftFleet {
     this.planes = [];
     this.dormant = [];
     this.effects = [];
+    this.payloads = new AircraftPayloads(store, saved?.payloads);
     this.pilot = null;
     this.nextId = 1;
     const seen = new Set();
@@ -483,6 +521,7 @@ export class AircraftFleet {
   snapshot() {
     return {
       pilot: this.pilot?.id ?? null,
+      payloads: this.payloads.snapshot(),
       planes: [...this.dormant, ...this.planes.map((a) => pack(a, this.store.frame))],
     };
   }
@@ -496,26 +535,7 @@ export class AircraftFleet {
   }
 
   impact(a, old, player) {
-    // Effects carry their own state and expire. Terrain never receives a write.
-    for (let i = 0; i < 44; i++) {
-      const theta = Math.random() * TAU,
-        v = 1.3 + Math.random() * 7.9,
-        flame = i < 30;
-      this.effects.push({
-        x: a.x,
-        y: a.y,
-        z: a.z,
-        vx: Math.cos(theta) * v,
-        vy: 1.7 + Math.random() * 7,
-        vz: Math.sin(theta) * v,
-        age: 0,
-        life: flame ? 0.48 + Math.random() * 0.97 : 1.1 + Math.random() * 1.4,
-        size: flame ? 0.65 + Math.random() : 0.13 + Math.random() * 0.24,
-        flame,
-        angle: theta,
-        spin: (Math.random() - 0.5) * 9,
-      });
-    }
+    crashEffects(this.effects, a);
     if (a !== this.pilot) return null;
     this.pilot = null;
     const [x, y, z] = old,
@@ -562,7 +582,11 @@ export class AircraftFleet {
     };
   }
 
-  update(dt, player, keys = still) {
+  fire(button) {
+    return this.payloads.fire(this.pilot, button);
+  }
+
+  update(dt, player, keys = still, wind, game) {
     let event = null;
     for (let i = this.planes.length - 1; i >= 0; i--) {
       const a = this.planes[i],
@@ -577,7 +601,7 @@ export class AircraftFleet {
       let remaining = Math.min(0.15, dt);
       while (remaining > 1e-7) {
         const step = Math.min(remaining, 0.014, 0.45 / Math.max(1, a.speed));
-        const crash = advance(this.store, a, step, occupied ? keys : still);
+        const crash = advance(this.store, a, step, occupied ? keys : still, wind);
         if (crash) {
           const outcome = this.impact(a, crash, player);
           if (outcome) event = outcome;
@@ -588,22 +612,8 @@ export class AircraftFleet {
       }
     }
     if (this.pilot) this.movePilot(player);
-    for (let i = this.effects.length - 1; i >= 0; i--) {
-      const e = this.effects[i];
-      e.age += dt;
-      if (e.age >= e.life) {
-        this.effects.splice(i, 1);
-        continue;
-      }
-      const drag = Math.exp(-(e.flame ? 2.3 : 0.45) * dt);
-      e.vx *= drag;
-      e.vz *= drag;
-      e.vy += (e.flame ? 1.15 : -9.8) * dt;
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
-      e.z += e.vz * dt;
-      e.angle += e.spin * dt;
-    }
+    updateCrashEffects(this.effects, dt);
+    this.payloads.update(dt, game);
     return event;
   }
 
@@ -664,28 +674,7 @@ export class AircraftFleet {
     for (const a of this.planes)
       if (Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]) < 280)
         drawAircraft(mesh, a, eye, sun, a === this.pilot && this.drawPilot);
-    for (const e of this.effects) {
-      const t = e.age / e.life,
-        fade = (1 - t) ** 0.62,
-        h = e.size * fade * (e.flame ? 0.56 + Math.min(1, t * 7) : 1);
-      const rgb = e.flame
-        ? [1.14 - 0.7 * t, 0.84 * (1 - t) ** 1.8, 0.13 * (1 - t)]
-        : [0.34 * fade + 0.08, 0.35 * fade + 0.07, 0.33 * fade + 0.06];
-      const c = Math.cos(e.angle),
-        s = Math.sin(e.angle);
-      meshBox(
-        mesh,
-        eye,
-        sun,
-        [e.x, e.y, e.z],
-        [
-          [c, s, 0],
-          [-s, c, 0],
-          [0, 0, 1],
-        ],
-        [h, h * (e.flame ? 1.15 : 0.45), h * (e.flame ? 1 : 1.7)],
-        rgb,
-      );
-    }
+    drawCrashEffects(this.effects, mesh, eye, sun);
+    this.payloads.appendMesh(mesh, eye, sun);
   }
 }
