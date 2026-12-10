@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { AIRPORT_MAP, TAHOE_BOUNDS } from './tahoe-terrain.js';
+import { AIRPORT_MAP, TOWN_MAP, TAHOE_BOUNDS } from './tahoe-terrain.js';
 import { exactInteger, WORLD_EXTENT } from './world-coordinates.js';
 
 const min = -WORLD_EXTENT / 2n;
@@ -36,7 +36,7 @@ function scaleStep(target) {
 
 export function mountAtlasMap(host, { relief, position, onSelect }) {
   host.innerHTML = `<div class="atlas-mapfield">
-    ${relief ? '<img class="atlas-relief" src="./assets/tahoe/overview.webp" alt="Shaded relief of Lake Tahoe and its lakebed" draggable="false"><img class="atlas-relief atlas-airport" src="./assets/tahoe/airport-surface.webp" alt="" draggable="false">' : ''}
+    ${relief ? '<img class="atlas-relief" src="./assets/tahoe/overview.webp" alt="Shaded relief of Lake Tahoe and its lakebed" draggable="false"><img class="atlas-relief atlas-town" src="./assets/tahoe/town-surface.webp" alt="" draggable="false"><img class="atlas-relief atlas-airport" src="./assets/tahoe/airport-surface.webp" alt="" draggable="false">' : ''}
     <button type="button" class="atlas-pick" aria-describedby="atlas-map-help"></button>
     <div class="atlas-markers"></div><span class="atlas-target" hidden></span>
     <span class="atlas-north" aria-label="North is up">↑ N</span>
@@ -107,7 +107,7 @@ export function mountAtlasMap(host, { relief, position, onSelect }) {
     });
     for (const [i, image] of reliefImages.entries()) {
       const area = i
-        ? AIRPORT_MAP
+        ? [TOWN_MAP, AIRPORT_MAP][i - 1]
         : { ...bounds, width: bounds.maxX - bounds.minX, height: bounds.maxZ - bounds.minZ };
       const p = project(area.minX, area.minZ);
       const width = area.width / scale,

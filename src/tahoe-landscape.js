@@ -1,9 +1,8 @@
 import { BLOCK, MATERIALS } from './terrain.js';
-import { AIRPORT_MAP, TAHOE_BOUNDS } from './tahoe-terrain.js';
+import { AIRPORT_MAP, KEYS_MAP, TOWN_MAP, TAHOE_BOUNDS } from './tahoe-terrain.js';
 
-// Both images are diffuse relief derived from the local elevation and water
-// rasters. They follow the same projected metre coordinates as the voxel grid.
-const textureUnits = [1, 2, 4];
+// The relief, settlement and airfield layers share the voxel survey’s metre coordinates.
+const textureUnits = [1, 2, 4, 6, 7];
 const maps = [
   {
     name: 'basin',
@@ -14,9 +13,12 @@ const maps = [
   },
   { name: 'emerald', minX: -4608, minZ: 12544, width: 4096, height: 3072 },
   { name: 'airport', ...AIRPORT_MAP },
+  { name: 'town', ...TOWN_MAP },
+  { name: 'keys', ...KEYS_MAP },
 ];
 
-export const surveyVaryings = 'varying FRAG_PREC vec2 basinUV, emeraldUV, airportUV;';
+export const surveyVaryings =
+  'varying FRAG_PREC vec2 basinUV, emeraldUV, airportUV, townUV, keysUV;';
 export const surveyVertexUniforms = 'uniform vec2 surveyOrigin;';
 export const surveyProjection = maps
   .map(
@@ -26,8 +28,8 @@ export const surveyProjection = maps
   .join('\n');
 
 export const surveyFragmentUniforms = `
-uniform sampler2D basinMap, emeraldMap, airportMap;
-uniform float airportReady;
+uniform sampler2D basinMap, emeraldMap, airportMap, townMap, keysMap;
+uniform float airportReady, townReady, keysReady;
 uniform vec2 mapReady;
 bool insideMap(vec2 uv) { return all(greaterThanEqual(uv,vec2(0.))) && all(lessThanEqual(uv,vec2(1.))); }
 `;
@@ -38,6 +40,14 @@ export const surveyColor = `
       vec2 border=min(emeraldUV,vec2(1.)-emeraldUV)*vec2(4096.,3072.);
       surface=mix(surface,texture2D(emeraldMap,emeraldUV).rgb,smoothstep(0.,96.,min(border.x,border.y)));
     }
+  }
+  if (townReady>.5 && insideMap(townUV)) {
+    vec4 town=texture2D(townMap,townUV);
+    surface=mix(surface,town.rgb,town.a);
+  }
+  if (keysReady>.5 && insideMap(keysUV)) {
+    vec4 keys=texture2D(keysMap,keysUV);
+    surface=mix(surface,keys.rgb,keys.a);
   }
   if (airportReady>.5 && insideMap(airportUV)) {
     vec4 field=texture2D(airportMap,airportUV);
@@ -56,7 +66,7 @@ export class TahoeSurfaceMaps {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      const format = map.name === 'airport' ? gl.RGBA : gl.RGB;
+      const format = i >= 2 ? gl.RGBA : gl.RGB;
       gl.texImage2D(
         gl.TEXTURE_2D,
         0,
@@ -87,8 +97,8 @@ export class TahoeSurfaceMaps {
         this.bind(i, handle);
         gl.texImage2D(gl.TEXTURE_2D, 0, format, format, gl.UNSIGNED_BYTE, pixels);
         gl.generateMipmap(gl.TEXTURE_2D);
-        if (anisotropy && map.name === 'airport') {
-          // Keep diagonal centre lines readable when looking along the runway.
+        if (anisotropy && i >= 2) {
+          // Keep markings and narrow piers legible at oblique viewing angles.
           const level = Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
           gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, level);
         }
@@ -116,6 +126,10 @@ export class TahoeSurfaceMaps {
     gl.uniform1i(program.basinMap, 1);
     gl.uniform1i(program.emeraldMap, 2);
     gl.uniform1i(program.airportMap, 4);
+    gl.uniform1i(program.townMap, 6);
+    gl.uniform1i(program.keysMap, 7);
+    gl.uniform1f(program.keysReady, +(active && this.textures[4].ready));
+    gl.uniform1f(program.townReady, +(active && this.textures[3].ready));
     gl.uniform1f(program.airportReady, +(active && this.textures[2].ready));
     gl.uniform2f(
       program.mapReady,
