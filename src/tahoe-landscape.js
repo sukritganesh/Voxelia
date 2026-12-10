@@ -234,6 +234,25 @@ export function buildSurveyMesh(terrain, cx, cz, coarse) {
   const axis = [...outward.map((v) => -v).reverse(), 0, ...outward];
   const axisX = shoreAxis(terrain, cx, cz, axis, true);
   const axisZ = shoreAxis(terrain, cx, cz, axis, false);
+  // The flat airport needs explicit edges even when a distant grid cell is
+  // hundreds of metres wide. Five extra lines per axis fit the 16-bit mesh.
+  const lines = terrain.airport?.meshLines;
+  if (lines) {
+    const origin = terrain.frame.toLocal(0, 0);
+    if (
+      origin &&
+      lines.x.some((x) => Math.abs(cx - origin.x - x) < 8000) &&
+      lines.z.some((z) => Math.abs(cz - origin.z - z) < 8000)
+    ) {
+      for (const [grid, edges, offset] of [
+        [axisX, lines.x, origin.x - cx],
+        [axisZ, lines.z, origin.z - cz],
+      ]) {
+        for (const edge of edges) if (!grid.includes(edge + offset)) grid.push(edge + offset);
+        grid.sort((a, b) => a - b);
+      }
+    }
+  }
   const width = axisX.length,
     height = axisZ.length;
   const vertices = [],

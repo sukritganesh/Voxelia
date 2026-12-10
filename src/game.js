@@ -47,6 +47,8 @@ export function flightSpeed(value) {
     ? Math.min(FLIGHT_SPEED.max, Math.max(FLIGHT_SPEED.min, Math.round(value)))
     : FLIGHT_SPEED.default;
 }
+// The collision solver can settle a few micrometres inside a block face.
+const CONTACT_EPSILON = 0.00001;
 const HALF_WIDTH = 0.29,
   HEIGHT = 1.76,
   EYE = 1.59;
@@ -635,7 +637,7 @@ export class Game {
       z > WORLD_SIZE - HALF_WIDTH
     )
       return true;
-    for (let cy = Math.floor(y + 0.00001); cy <= Math.floor(y + HEIGHT - 0.00001); cy++) {
+    for (let cy = Math.floor(y + CONTACT_EPSILON); cy <= Math.floor(y + HEIGHT - CONTACT_EPSILON); cy++) {
       for (let cz = Math.floor(z - HALF_WIDTH); cz <= Math.floor(z + HALF_WIDTH); cz++) {
         for (let cx = Math.floor(x - HALF_WIDTH); cx <= Math.floor(x + HALF_WIDTH); cx++) {
           const material = MATERIALS[this.store.at(cx, cy, cz)];
@@ -969,7 +971,7 @@ export class Game {
       const heading = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(degrees / 45) % 8];
       this.options.onHud?.({
         ...this.worldPosition(),
-        y: Math.floor(y),
+        y: Math.floor(y + CONTACT_EPSILON),
         heading,
         degrees,
         target: underCrosshair

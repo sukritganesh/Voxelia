@@ -1,22 +1,32 @@
 import { BLOCK } from './terrain.js';
 import { AIRPORT_MAP } from './tahoe-terrain.js';
 import { airportBuildingColumn } from './airport-buildings.js';
-import { AIRPORT_BEACON, WIND_CIRCLE, airportPavement } from './airport-pavement.js';
+import {
+  AIRPORT_BEACON,
+  AIRPORT_FLOOR,
+  AIRPORT_RUNWAY,
+  AIRPORT_WIND_CIRCLE,
+  airportPavement,
+  surveyToAirport,
+} from './airport-pavement.js';
+import { gradeAirportSurroundings } from './airport-grading.js';
 
-// Representative unbranded light aircraft on tie-downs visible in NAIP imagery.
-// Positions refer to the cabin center. Axes below are metres forward and to port.
+// Keep the tie-downs in their surveyed places relative to the straightened apron.
 const apronAircraft = [
-  [6493, 20518, -0.982, -0.191],
-  [6453, 20719, -0.982, -0.191],
-  [6412, 20638, 0.191, -0.982],
-];
+  [6493, 20518, false],
+  [6453, 20719, false],
+  [6412, 20638, true],
+].map(([x, z, north]) => {
+  const center = surveyToAirport(x, z);
+  return { x: Math.floor(center.x), z: Math.floor(center.z), north };
+});
+
 function parkedAircraft(x, z, base) {
-  for (const [cx, cz, fx, fz] of apronAircraft) {
-    const dx = x + 0.5 - cx,
-      dz = z + 0.5 - cz;
-    if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue;
-    const along = Math.round(dx * fx + dz * fz);
-    const side = Math.abs(Math.round(-dx * fz + dz * fx));
+  for (const plane of apronAircraft) {
+    const dx = x - plane.x,
+      dz = z - plane.z;
+    const along = plane.north ? -dz : -dx;
+    const side = Math.abs(plane.north ? dx : dz);
     if (along < -5 || along > 4 || side > 5) continue;
     function blockAt(y) {
       const level = y - base;
@@ -58,8 +68,8 @@ function beaconMast(x, z, base) {
 
 // A static striped wind cone occupies the center of the segmented circle.
 function windsock(x, z, base) {
-  const dx = Math.floor(x) - Math.floor(WIND_CIRCLE.x);
-  if (Math.floor(z) !== WIND_CIRCLE.z || dx < 0 || dx > 3) return null;
+  const dx = Math.floor(x) - Math.floor(AIRPORT_WIND_CIRCLE.x);
+  if (Math.floor(z) !== AIRPORT_WIND_CIRCLE.z || dx < 0 || dx > 3) return null;
   const top = base + (dx === 3 ? 4 : 5);
   return {
     base,
@@ -71,22 +81,6 @@ function windsock(x, z, base) {
   };
 }
 
-// The 32 m basin terrain averages the terminal's upper parking lot into the
-// apron below. Lidar measures about Y569 at the east doors and across the ramp.
-function terminalApronHeight(x, z, height) {
-  const dx = x + 0.5 - 6321,
-    dz = z + 0.5 - 20864;
-  if (Math.abs(dx) > 64 || Math.abs(dz) > 64) return height;
-  const outward = dx * 0.98325 + dz * 0.18224;
-  const along = -dx * 0.18224 + dz * 0.98325;
-  const distance = Math.hypot(
-    Math.max(12 - outward, 0, outward - 32),
-    Math.max(0, Math.abs(along) - 29),
-  );
-  if (distance >= 16) return height;
-  return Math.round(569 + ((height - 569) * distance) / 16);
-}
-
 export function airportColumn(x, z, natural) {
   if (
     x < AIRPORT_MAP.minX ||
@@ -96,15 +90,15 @@ export function airportColumn(x, z, natural) {
   )
     return null;
   const pavement = airportPavement(x, z);
-  const ground = pavement
-    ? terminalApronHeight(x, z, pavement.height ?? natural.height)
-    : natural.height;
   const footprint = airportBuildingColumn(x, z);
   const building =
-    footprint ?? beaconMast(x, z, ground) ?? windsock(x, z, ground) ?? parkedAircraft(x, z, ground);
-  if (!pavement && !building) return null;
+    footprint ??
+    beaconMast(x, z, AIRPORT_FLOOR) ??
+    windsock(x, z, AIRPORT_FLOOR) ??
+    parkedAircraft(x, z, AIRPORT_FLOOR);
+  if (!pavement && !building) return gradeAirportSurroundings(x, z, natural);
   return {
-    height: building?.base ?? ground,
+    height: building?.base ?? AIRPORT_FLOOR,
     surface: footprint ? BLOCK.CONCRETE : (pavement?.surface ?? natural.surface),
     waterLevel: -1,
     biome: 'Lake Tahoe Airport',
@@ -129,6 +123,24 @@ export async function loadAirport(fetcher) {
     throw new Error('Incomplete Lake Tahoe Airport model.');
   return {
     column: airportColumn,
+    // Pin the long flat strips and apron in the lower-resolution landscape as
+    // well. Otherwise a triangle crossing the nearby hillside can tilt a runway.
+    meshLines: {
+      x: [
+        AIRPORT_RUNWAY.north.x - 235,
+        AIRPORT_RUNWAY.north.x - 125,
+        AIRPORT_RUNWAY.north.x - 90,
+        AIRPORT_RUNWAY.north.x - 16,
+        AIRPORT_RUNWAY.north.x + 16,
+      ],
+      z: [
+        AIRPORT_RUNWAY.north.z,
+        AIRPORT_RUNWAY.north.z + 900,
+        AIRPORT_RUNWAY.north.z + 1470,
+        AIRPORT_RUNWAY.north.z + 1840,
+        Math.floor(AIRPORT_RUNWAY.south.z) - 1,
+      ],
+    },
     quads: new Int16Array(buffer, 12, quads * 7),
     lights: new Int16Array(buffer, 12 + 14 * quads, lamps * 4),
   };

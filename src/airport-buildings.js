@@ -10,10 +10,11 @@ export const AIRPORT_BUILDING_BOUNDS = Object.freeze({
   maxZ: Math.max(...AIRPORT_ROOFS.map((record) => record.z + record.depth)),
 });
 
-// The ramp-facing long axis of the terminal's glazed gable and the ridges
-// of the hangar rows are both about 10.5 degrees south of grid east.
-const COS = Math.cos((10.5 * Math.PI) / 180);
-const SIN = Math.sin((10.5 * Math.PI) / 180);
+// The terminal faces east onto the apron. These are cell coordinates in the
+// runway-aligned game layout, with the hill and parking to the west.
+export const AIRPORT_TERMINAL = Object.freeze({ x: 6357, z: 20913 });
+export const AIRPORT_APRON_WAYPOINT = Object.freeze({ x: 6406, z: 20913, lookX: -1, lookZ: 0 });
+
 const roofs = new Map();
 const sectors = new Map();
 
@@ -37,23 +38,8 @@ function readRoof(record) {
     offset += length;
   }
 
-  let minU = Infinity,
-    maxU = -Infinity,
-    minV = Infinity,
-    maxV = -Infinity;
-  for (let z = 0; z < record.depth; z++)
-    for (let x = 0; x < record.width; x++) {
-      if (!heights[x + z * record.width]) continue;
-      const u = x * COS + z * SIN,
-        v = -x * SIN + z * COS;
-      minU = Math.min(minU, u);
-      maxU = Math.max(maxU, u);
-      minV = Math.min(minV, v);
-      maxV = Math.max(maxV, v);
-    }
-  const result = { heights, minU, maxU, minV, maxV };
-  roofs.set(record, result);
-  return result;
+  roofs.set(record, heights);
+  return heights;
 }
 
 function rooftop(kind, h, across, span, depth, length, edge) {
@@ -119,7 +105,7 @@ function hangarLevel(kind, y, h, edge, u, v, uSpan, vSpan) {
 }
 
 // A column is queried once per generated metre. The decoded roofs together
-// occupy under 19 KiB. The column function returns air inside hollow shells.
+// occupy under 12 KiB. The column function returns air inside hollow shells.
 export function airportBuildingColumn(x, z) {
   const b = AIRPORT_BUILDING_BOUNDS;
   if (x < b.minX || x >= b.maxX || z < b.minZ || z >= b.maxZ) return null;
@@ -127,23 +113,21 @@ export function airportBuildingColumn(x, z) {
     const dx = Math.floor(x) - record.x,
       dz = Math.floor(z) - record.z;
     if (dx < 0 || dx >= record.width || dz < 0 || dz >= record.depth) continue;
-    const roof = readRoof(record),
-      index = dx + dz * record.width,
-      h = roof.heights[index];
+    const heights = readRoof(record);
+    const index = dx + dz * record.width;
+    const h = heights[index];
     if (!h) continue;
-    const u = dx * COS + dz * SIN - roof.minU;
-    const v = -dx * SIN + dz * COS - roof.minV;
-    const uSpan = roof.maxU - roof.minU,
-      vSpan = roof.maxV - roof.minV;
+    const uSpan = record.width - 1,
+      vSpan = record.depth - 1;
     const neighbor = Math.min(
-      dx > 0 ? roof.heights[index - 1] : 0,
-      dx < record.width - 1 ? roof.heights[index + 1] : 0,
-      dz > 0 ? roof.heights[index - record.width] : 0,
-      dz < record.depth - 1 ? roof.heights[index + record.width] : 0,
+      dx > 0 ? heights[index - 1] : 0,
+      dx < record.width - 1 ? heights[index + 1] : 0,
+      dz > 0 ? heights[index - record.width] : 0,
+      dz < record.depth - 1 ? heights[index + record.width] : 0,
     );
     const edge = neighbor === 0;
-    const roofMaterial = rooftop(record.kind, h, v, vSpan, u, uSpan, edge);
-    const rail = record.kind === 'terminal' && h <= 5 && edge && u > uSpan - 4;
+    const roofMaterial = rooftop(record.kind, h, dz, vSpan, dx, uSpan, edge);
+    const rail = record.kind === 'terminal' && h <= 5 && edge && dx > uSpan - 4;
     const top = record.base + h + Number(rail);
     return {
       base: record.base,
@@ -155,15 +139,15 @@ export function airportBuildingColumn(x, z) {
         if (rail && level > h) return BLOCK.GLASS_PANE + 1;
         if (level === h) return roofMaterial;
         if (record.kind === 'terminal')
-          return terminalLevel(level, h, edge, u, v, uSpan, vSpan, neighbor);
+          return terminalLevel(level, h, edge, dx, dz, uSpan, vSpan, neighbor);
         if (record.kind === 'tower') {
           // A narrow base supports the projecting glazed cab and gallery.
-          const radius = Math.hypot(u - uSpan / 2, v - vSpan / 2);
+          const radius = Math.hypot(dx - uSpan / 2, dz - vSpan / 2);
           if (level <= 12) return radius < 3.5 ? BLOCK.CONCRETE : BLOCK.AIR;
           if (level === 13) return BLOCK.STEEL;
-          return edge ? BLOCK.GLASS : BLOCK.AIR;
+          return level > neighbor ? BLOCK.GLASS : BLOCK.AIR;
         }
-        return hangarLevel(record.kind, level, h, edge || level > neighbor, u, v, uSpan, vSpan);
+        return hangarLevel(record.kind, level, h, edge || level > neighbor, dx, dz, uSpan, vSpan);
       },
     };
   }

@@ -12,7 +12,8 @@ keyboard, and mouse. All game files are included and work offline.
 Choose Lake Tahoe Basin to explore a surveyed landscape. Press M to open the
 world atlas. Drag to pan, scroll to zoom, or save a named point of interest.
 Choose Lake Tahoe Airport and Travel here for the terminal, hangars, and runway
-18/36. Press F and hold Space for an aerial view.
+18/36. The airfield follows the block grid, with a level runway, apron and
+hangar floors. Press F and hold Space for an aerial view.
 Create world generates a new 10^20 x 2048 x 10^20 metre world. The procedural
 presets let you choose the height of the shoreline above the world floor.
 Classic worlds keep their original geography.

@@ -10,8 +10,8 @@ const survey = await loadTahoeSurvey(async (url) => new Response(await readFile(
 const terrain = (origin) => createTerrain('airport-check', 'tahoe', { format: 2, survey, origin });
 
 test('roof edits persist at exact airport coordinates as the local frame moves', () => {
-  const x = 6322,
-    z = 20864;
+  const x = 6357,
+    z = 20913;
   const first = terrain(),
     roof = first.getColumn(x, z).building;
   const store = new BlockStore(first);
@@ -49,10 +49,10 @@ test('the airfield is local to its survey and ordinary terrain continues outside
   const x = 7000,
     z = 20400;
   assert.deepEqual(world.getColumn(x, z), survey.sample(x, z));
-  const original = world.getColumn(6370, 20870);
+  const original = world.getColumn(6406, 20913);
   assert.equal(original.biome, 'Lake Tahoe Airport');
-  assert.equal(world.getBlock(6370, original.height + 1, 20870), BLOCK.AIR);
+  assert.equal(world.getBlock(6406, original.height + 1, 20913), BLOCK.AIR);
   world.setOrigin({ x: 10n ** 19n, z: 10n ** 19n });
-  assert.notEqual(world.getColumn(6370, 20870).biome, original.biome);
+  assert.notEqual(world.getColumn(6406, 20913).biome, original.biome);
   assert.equal(createTerrain('airport-check', 'alpine', { format: 2 }).airport, undefined);
 });
