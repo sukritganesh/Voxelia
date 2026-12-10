@@ -25,6 +25,10 @@ import { BlockStore } from './voxel-mesh.js';
 import { VoxelRenderer } from './voxel-renderer.js';
 import { cameraView, viewBasis } from './camera.js';
 import { Wildlife, ActorMesh } from './actors.js';
+import { Boats } from './boats.js';
+import { AircraftFleet, AIRCRAFT_TYPES } from './aircraft.js';
+import { Fires } from './fires.js';
+import { FieldTools, THROW_SPEEDS } from './field-tools.js';
 
 export const HOTBAR = Object.freeze(
   [
@@ -65,6 +69,11 @@ const keysUsed = new Set([
   'KeyR',
   'KeyV',
   'KeyL',
+  'KeyG',
+  'KeyX',
+  'KeyB',
+  'BracketLeft',
+  'BracketRight',
   'KeyE',
   'KeyM',
   'Escape',
@@ -241,6 +250,13 @@ export class Game {
     this.thirdPerson = saved?.thirdPerson === true;
     this.flashlight = saved?.flashlight === true;
     this.wildlife = new Wildlife(this.store, options.seed, this.player, saved?.wildlife);
+    this.boats = new Boats(this.store, saved?.boats);
+    this.aircraft = new AircraftFleet(this.store, saved?.aircraft);
+    this.fires = this.store.fires = new Fires(this.store, saved?.fires);
+    this.tools = new FieldTools(this.store, saved?.projectiles);
+    this.throwPower = Number.isInteger(saved?.throwPower)
+      ? clamp(saved.throwPower, 0, THROW_SPEEDS.length - 1)
+      : 2;
     this.actorMesh = new ActorMesh();
     this.velocity = 0;
     this.knockback = { x: 0, y: 0, z: 0 };
@@ -292,17 +308,34 @@ export class Game {
           this.flushEdits();
         }
       }
+      if (!this.loading) {
+        if (e.code === 'KeyG') this.interact();
+        if (e.code === 'KeyX' && this.boats.aboard && this.boats.leave(this.player)) {
+          this.knockback = { x: 0, y: 0, z: 0 };
+          this.lastHud = 0;
+          this.save();
+        }
+        if (e.code === 'KeyB') this.extinguish();
+        if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+          this.throwPower = clamp(
+            this.throwPower + (e.code === 'BracketRight' ? 1 : -1),
+            0,
+            THROW_SPEEDS.length - 1,
+          );
+          this.lastHud = 0;
+        }
+      }
       if (e.code === 'KeyL') {
         this.flashlight = !this.flashlight;
         this.lastHud = 0;
       }
       if (e.code === 'KeyV') this.toggleView();
-      if (e.code === 'KeyF') {
+      if (e.code === 'KeyF' && !this.riding()) {
         this.flying = !this.flying;
         this.velocity = 0;
         this.grounded = false;
       }
-      if (e.code === 'Space' && this.grounded && !this.flying) {
+      if (e.code === 'Space' && this.grounded && !this.flying && !this.riding()) {
         this.velocity = JUMP_SPEED;
         this.grounded = false;
       }
@@ -370,7 +403,55 @@ export class Game {
     });
   }
 
+  riding() {
+    return this.boats?.aboard || this.aircraft?.pilot || this.wildlife?.ridden;
+  }
+
+  interact() {
+    const p = this.player;
+    let changed;
+    if (this.aircraft.pilot) changed = this.aircraft.interact(p);
+    else if (this.boats.aboard) changed = this.boats.interact(p);
+    else if (this.wildlife.ridden) changed = this.wildlife.dismount(p);
+    else {
+      const eyes = this.getEye(),
+        view = this.getView(eyes);
+      const horse = this.wildlife.pick(eyes, view, this.getTarget()?.distance);
+      changed =
+        (horse?.species === 'horse' && this.wildlife.mount(horse, p)) ||
+        this.aircraft.interact(p) ||
+        this.boats.interact(p);
+    }
+    if (changed) {
+      this.flying = false;
+      this.velocity = 0;
+      this.eyeOffset = 0;
+      this.knockback = { x: 0, y: 0, z: 0 };
+      this.lastHud = 0;
+      this.save();
+    }
+  }
+
+  extinguish() {
+    const count = this.fires.extinguish(
+      this.getView(this.getEye()),
+      this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight),
+      112,
+    );
+    this.options.onNotice?.(
+      count
+        ? `Extinguished ${count} burning tile${count === 1 ? '' : 's'}.`
+        : 'No burning tiles in view.',
+    );
+    if (count) this.save();
+  }
+
   look(dx, dy) {
+    if (this.aircraft?.pilot) {
+      const gain = clamp(Number(this.options.sensitivity) || 1, 0.5, 2);
+      this.aircraft.look(dx * gain, dy * gain);
+      return;
+    }
     const gain = 0.0024 * clamp(Number(this.options.sensitivity) || 1, 0.5, 2);
     this.player.yaw = (this.player.yaw + (dx || 0) * gain) % (Math.PI * 2);
     this.player.pitch = clamp(this.player.pitch - (dy || 0) * gain, -1.54, 1.54);
@@ -422,6 +503,11 @@ export class Game {
       flashlight: this.flashlight,
       clock: this.clock.snapshot(),
       wildlife: this.wildlife.snapshot(),
+      boats: this.boats?.snapshot(),
+      aircraft: this.aircraft?.snapshot(),
+      fires: this.fires?.snapshot(),
+      projectiles: this.tools?.snapshot(),
+      throwPower: this.throwPower,
       hotbar: this.hotbar.map((m) => m.id),
       integrity: this.integrity,
       slot: this.slot,
@@ -510,9 +596,35 @@ export class Game {
   }
 
   switchFrame(origin, x, z, shift) {
+    if (!shift) {
+      this.boats?.detach();
+      this.aircraft?.leaveForTravel();
+      this.wildlife.releaseRide?.();
+    }
     const savedAnimals = this.wildlife.snapshot();
+    const boats = this.boats?.snapshot(),
+      aircraft = this.aircraft?.snapshot(),
+      shots = this.tools?.snapshot();
+    const previousAircraft = this.aircraft;
+    const sparks = this.tools?.sparks;
     this.lastPageCheck = null;
     this.terrain.setOrigin(origin);
+    this.fires?.rebase();
+    if (this.boats) this.boats = new Boats(this.store, boats);
+    if (this.aircraft) {
+      this.aircraft = new AircraftFleet(this.store, aircraft);
+      if (shift) this.aircraft.rebaseEffects?.(shift.dx, shift.dz, previousAircraft);
+    }
+    if (this.tools) {
+      this.tools = new FieldTools(this.store, shots);
+      if (shift) {
+        this.tools.sparks = sparks;
+        for (const particle of sparks) {
+          particle.x -= shift.dx;
+          particle.z -= shift.dz;
+        }
+      }
+    }
     if (this.pageBounds && this.loadedRegion) {
       const [rx, rz] = this.loadedRegion.split(',').map(BigInt);
       this.pageBounds = this.store.frame.toLocal(rx * EDIT_REGION_SIZE, rz * EDIT_REGION_SIZE);
@@ -615,7 +727,7 @@ export class Game {
       });
   }
 
-  collides({ x, y, z }) {
+  collides({ x, y, z }, includeAnimals = true) {
     const bounds = this.pageBounds;
     if (
       bounds &&
@@ -637,18 +749,23 @@ export class Game {
       z > WORLD_SIZE - HALF_WIDTH
     )
       return true;
-    for (let cy = Math.floor(y + CONTACT_EPSILON); cy <= Math.floor(y + HEIGHT - CONTACT_EPSILON); cy++) {
+    for (
+      let cy = Math.floor(y + CONTACT_EPSILON);
+      cy <= Math.floor(y + HEIGHT - CONTACT_EPSILON);
+      cy++
+    ) {
       for (let cz = Math.floor(z - HALF_WIDTH); cz <= Math.floor(z + HALF_WIDTH); cz++) {
         for (let cx = Math.floor(x - HALF_WIDTH); cx <= Math.floor(x + HALF_WIDTH); cx++) {
           const material = MATERIALS[this.store.at(cx, cy, cz)];
           if (
             material.solid &&
             overlapsPanel(material, x - cx, z - cz, HALF_WIDTH, y - cy, y + HEIGHT - cy)
-          ) return true;
+          )
+            return true;
         }
       }
     }
-    return false;
+    return !!(includeAnimals && this.wildlife?.blocksPlayer({ x, y, z }));
   }
 
   move(axis, amount) {
@@ -662,7 +779,11 @@ export class Game {
     const p = this.player,
       from = p[axis];
     p[axis] = from + amount;
-    if (!this.collides(p)) return true;
+    if (!this.collides(p, false)) {
+      if (!this.wildlife?.blocksPlayer(p)) return true;
+      if (axis !== 'y') this.wildlife.pushPlayerStep(p, axis, amount);
+      if (!this.wildlife.blocksPlayer(p)) return true;
+    }
     let clear = 0,
       hit = 1;
     for (let i = 0; i < 9; i++) {
@@ -678,6 +799,34 @@ export class Game {
   step(dt) {
     const p = this.player,
       k = this.keys;
+    this.tools?.step(dt, this);
+    const wasPiloting = this.aircraft?.pilot;
+    const event = this.aircraft?.update(dt, p, k);
+    if (event?.ejected) {
+      this.flying = this.grounded = false;
+      this.knockback = { x: event.velocity.x, y: 0, z: event.velocity.z };
+      this.velocity = event.velocity.y;
+      this.options.onNotice?.('Aircraft lost · pilot ejected');
+    }
+    const onBoat = this.boats?.step(dt, p, k);
+    if (!wasPiloting) {
+      p.yaw += (Number(k.has('ArrowRight')) - Number(k.has('ArrowLeft'))) * dt * 1.65;
+      p.pitch = clamp(
+        p.pitch + (Number(k.has('ArrowUp')) - Number(k.has('ArrowDown'))) * dt * 1.4,
+        -1.54,
+        1.54,
+      );
+    }
+    if (this.wildlife?.ridden) this.wildlife.ride(dt, p, k);
+    if (this.recoveryDelay > 0) this.recoveryDelay -= dt;
+    else if (this.integrity < 100) this.integrity = Math.min(100, this.integrity + 9 * dt);
+    if (wasPiloting || onBoat || this.wildlife?.ridden) {
+      this.running = false;
+      this.flying = false;
+      if (!event?.ejected) this.velocity = 0;
+      this.grounded = !wasPiloting;
+      return;
+    }
     const shift = k.has('ShiftLeft') || k.has('ShiftRight');
     const sprint = shift && !(this.integrity < 25);
     const liquid = this.flying ? null : sampleFluid(this.store, p.x, p.y + 0.05, p.z);
@@ -695,12 +844,6 @@ export class Game {
     const strafe = Number(k.has('KeyD')) - Number(k.has('KeyA'));
     const lift = this.flying ? Number(k.has('Space')) - Number(shift) : 0;
     const norm = Math.hypot(ahead, strafe, lift) || 1;
-    p.yaw += (Number(k.has('ArrowRight')) - Number(k.has('ArrowLeft'))) * dt * 1.65;
-    p.pitch = clamp(
-      p.pitch + (Number(k.has('ArrowUp')) - Number(k.has('ArrowDown'))) * dt * 1.4,
-      -1.54,
-      1.54,
-    );
     const sx = Math.sin(p.yaw),
       cz = Math.cos(p.yaw);
     this.running = sprint && !swim && !this.flying && !!(ahead || strafe);
@@ -742,8 +885,6 @@ export class Game {
       kick.z = clearZ && Math.abs(kick.z) > 0.02 ? kick.z * decay : 0;
       kick.y = Math.abs(kick.y) > 0.02 ? kick.y * decay : 0;
     }
-    if (this.recoveryDelay > 0) this.recoveryDelay -= dt;
-    else if (this.integrity < 100) this.integrity = Math.min(100, this.integrity + 9 * dt);
   }
 
   applyBlast(hit) {
@@ -753,7 +894,7 @@ export class Game {
     kick.y = clamp(kick.y + hit.y, -48, 48);
     kick.z = clamp(kick.z + hit.z, -48, 48);
     this.integrity = Math.max(0, this.integrity - hit.damage);
-    this.recoveryDelay = 4;
+    if (hit.damage > 0) this.recoveryDelay = 4;
     this.grounded = false;
     this.lastHud = 0;
   }
@@ -764,11 +905,9 @@ export class Game {
   }
 
   getView(eyes) {
-    return cameraView(
-      this.store,
-      eyes,
-      viewBasis(this.player.yaw, this.player.pitch),
-      this.thirdPerson,
+    return (
+      this.aircraft?.view(this.thirdPerson) ??
+      cameraView(this.store, eyes, viewBasis(this.player.yaw, this.player.pitch), this.thirdPerson)
     );
   }
 
@@ -780,6 +919,7 @@ export class Game {
   writeCell(x, y, z, id) {
     const relight = this.store.remember(x, y, z, id);
     this.charges.track(x, y, z, id);
+    this.fires?.changed(x, y, z, id);
     this.renderer.invalidate(x, z, relight);
     this.pendingEdits.set(this.store.key(x, y, z), id);
     this.lastHud = 0;
@@ -853,11 +993,35 @@ export class Game {
   }
 
   act(button, repeating = false) {
-    if (this.loading) return false;
+    if (this.loading || this.aircraft?.pilot || this.boats?.atHelm) return false;
     const eyes = this.getEye(),
       view = this.getView(eyes);
     const tool = this.hotbar[this.slot];
-    const target = pickBlock(this.store, eyes, view, !!fluidInfo(tool.id));
+    const target = pickBlock(this.store, eyes, view, !!fluidInfo(tool.id) || !!tool.boat);
+    if (tool.action && tool.action !== 'fire') {
+      if (repeating) return false;
+      if (button === 2) this.tools.launch(tool.action, eyes, view, this.throwPower);
+      if (button === 0 && tool.action === 'dynamite') this.tools.place(target);
+      return false;
+    }
+    if (button === 2 && (tool.boat || tool.aircraft)) {
+      if (repeating) return false;
+      const spawned = tool.boat
+        ? target && this.boats.spawn(tool.boat, target, this.player)
+        : target?.previous && this.aircraft.spawn(tool.aircraft, target.previous, this.player);
+      if (spawned) this.save();
+      else
+        this.options.onNotice?.(
+          tool.boat
+            ? 'Aim at open water with room for the hull.'
+            : 'Aim at level, clear ground with room for both wings.',
+        );
+      return false;
+    }
+    if (button === 2 && tool.action === 'fire') {
+      if (target && this.fires.ignite(target.x, target.y, target.z, target.previous)) this.save();
+      return false;
+    }
     if (button === 0) {
       const animal = this.wildlife.pick(eyes, view, target?.distance);
       if (animal) {
@@ -874,6 +1038,7 @@ export class Game {
       if (!cell) return false;
       if (tool.species) {
         if (this.wildlife.spawn(tool.species, cell, this.player)) this.save();
+        else this.options.onNotice?.('Choose clear, dry ground with room for the animal.');
         return false;
       }
       const cells = placementCells(cell.x, cell.y, cell.z, tool.id, this.player.yaw, target);
@@ -882,6 +1047,37 @@ export class Game {
     }
     this.flushEdits();
     return !fluidInfo(tool.id) && !tool.fixture && tool.id !== BLOCK.TNT;
+  }
+
+  toolHint(tool) {
+    if (tool.species) return 'Right-click clear ground to spawn';
+    if (tool.boat) return 'Right-click open water to launch';
+    if (tool.aircraft) return 'Right-click level ground to spawn';
+    if (tool.action === 'fire') return 'Right-click to light · B to extinguish fires in view';
+    if (tool.action === 'rocket') return 'Right-click to launch';
+    if (tool.action) {
+      const place = tool.action === 'dynamite' ? ' · Left-click to place' : '';
+      return `Right-click to throw · Power ${this.throwPower + 1}/${THROW_SPEEDS.length} [ / ]${place}`;
+    }
+    return '';
+  }
+
+  activityHint() {
+    if (this.aircraft.pilot)
+      return 'W/S power · A/D bank · mouse or ↑/↓ pitch · ←/→ rudder · Space brakes · G exit';
+    if (this.wildlife.ridden) return 'Horse · WASD ride · Shift canter · Space jump · G dismount';
+    if (this.boats.aboard) return this.boats.hint(this.player);
+    return this.aircraft.hint(this.player) || this.boats.hint(this.player);
+  }
+
+  targetLabel(target, animal) {
+    if (animal?.species === 'horse')
+      return this.wildlife.canMount(animal, this.player)
+        ? 'horse · G to ride · click to dismiss'
+        : 'horse · approach on clear ground to ride';
+    if (animal) return animal.species + ' · click to dismiss';
+    if (target?.id === BLOCK.TNT) return 'TNT · R to prime';
+    return target ? MATERIALS[target.id].name : null;
   }
 
   frame(now) {
@@ -929,12 +1125,19 @@ export class Game {
     this.clock.advance(elapsed);
     this.charges.update(simulationTime, this);
     this.fluids.update(simulationTime, this.player);
+    this.fires.update(simulationTime, this);
     this.flushEdits();
-    const target = pickBlock(this.store, eyes, view, !!fluidInfo(this.hotbar[this.slot].id));
+    const tool = this.hotbar[this.slot];
+    const target =
+      this.aircraft.pilot || this.boats.atHelm
+        ? null
+        : pickBlock(this.store, eyes, view, !!fluidInfo(tool.id) || !!tool.boat);
     const submerged = sampleFluid(this.store, ...view.eye)?.kind === 'water';
     this.wildlife.update(simulationTime, this.player);
     const lighting = this.clock.lighting();
-    const actors = this.actorMesh.build(
+    const sunlight =
+      lighting.sunlight[1] < 0 ? lighting.sunlight.map((v) => -v) : lighting.sunlight;
+    this.actorMesh.build(
       this.wildlife.animals,
       view.showAvatar ? this.player : null,
       simulationTime,
@@ -944,10 +1147,18 @@ export class Game {
         grounded: this.grounded,
         velocity: this.velocity,
         running: this.running,
-        sunlight: lighting.sunlight[1] < 0 ? lighting.sunlight.map((v) => -v) : lighting.sunlight,
+        riding: !!this.wildlife.ridden,
+        mountYaw: this.wildlife.ridden?.yaw,
+        seatedPose: this.boats.riderPose(this.player),
+        sunlight,
       },
     );
-    const underCrosshair = this.wildlife.pick(eyes, view, target?.distance);
+    this.boats.appendMesh(this.actorMesh, view.eye, sunlight);
+    this.aircraft.appendMesh(this.actorMesh, view.eye, sunlight);
+    this.fires.appendMesh(this.actorMesh, view.eye);
+    this.tools.appendMesh(this.actorMesh, view.eye, sunlight);
+    const actors = this.actorMesh.buffer.subarray(0, this.actorMesh.used);
+    const underCrosshair = this.riding() ? null : this.wildlife.pick(eyes, view, target?.distance);
     this.renderer.draw(
       view.eye,
       view.basis,
@@ -969,18 +1180,23 @@ export class Game {
       const { x, y, z, yaw } = this.player;
       const degrees = ((((yaw * 180) / Math.PI) % 360) + 360) % 360;
       const heading = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(degrees / 45) % 8];
+      const pilot = this.aircraft.pilot;
       this.options.onHud?.({
         ...this.worldPosition(),
         y: Math.floor(y + CONTACT_EPSILON),
         heading,
         degrees,
-        target: underCrosshair
-          ? underCrosshair.species + ' · click to dismiss'
-          : target?.id === BLOCK.TNT
-            ? 'TNT · R to prime'
-            : target
-              ? MATERIALS[target.id].name
-              : null,
+        instruments: pilot && {
+          name: AIRCRAFT_TYPES[pilot.type].name,
+          speed: Math.round(pilot.speed * 1.944),
+          altitude: Math.round(pilot.y + (this.options.survey?.datum ?? 0)),
+          climb: Math.round(60 * pilot.speed * Math.sin(pilot.path)),
+          throttle: Math.round(100 * pilot.throttle),
+          state: pilot.grounded ? 'On ground' : pilot.stall ? 'Stall' : 'Airborne',
+        },
+        activity: this.activityHint(),
+        toolHint: this.riding() ? '' : this.toolHint(tool),
+        target: this.targetLabel(target, underCrosshair),
         slot: this.slot,
         fps: this.fps,
         integrity: Math.floor(this.integrity),

@@ -1,3 +1,4 @@
+import { animalIcon } from './animal-icon.js';
 import { BLOCK, MATERIALS } from './terrain.js';
 import { fixtureBoxes, objectCells } from './workshop.js';
 
@@ -70,6 +71,8 @@ export function workshopIcon(material) {
   if (id === BLOCK.TNT || id === BLOCK.PRIMED_TNT)
     return '<path fill="#b34437" d="m2 9 14 6 14-6v14l-14 7-14-7z"/><path fill="#ec7452" d="m2 9 14-7 14 7-14 7z"/><path fill="#7d332e" d="m16 16 14-7v14l-14 7z"/><path fill="#ead7a3" d="m2 14 14 7 14-7v4l-14 7-14-7z"/><path stroke="#393831" stroke-width="2" fill="none" d="M16 10V6l3-3"/>';
   if (!species) return null;
+  const portrait = animalIcon(species);
+  if (portrait) return portrait;
   const ears =
     species === 'cat'
       ? '<path fill="#c48653" d="M4 13V3l8 5h8l8-5v10z"/><path fill="#e8ba98" d="M6 7v5l4-3zm20 0-4 2 4 3z"/>'

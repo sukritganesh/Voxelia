@@ -44,7 +44,7 @@ The game uses WebGL and a keyboard and mouse. The server listens on the loopback
 
 ![Third-person view of the surveyor approaching a cat, a sheep and a dog in Alder Reach](docs/images/wildlife.webp)
 
-Cats pause to look around, dogs wag their tails, and sheep dip their heads to graze. Each animal fits inside a one-metre cube. Press **V** to see the 1.76-metre surveyor. The camera draws closer when you back against a wall.
+Cats pause to look around, dogs wag their tails, and sheep dip their heads to graze. The wildlife palette also includes giraffes, gorillas, pigs, cows, and rideable horses. Animals have species-specific footprints, headroom, and gaits. They can push back against your path and hop a one-block ledge with enough clearance. Press **V** to see the 1.76-metre surveyor. The camera draws closer when you back against a wall.
 
 ## Controls
 
@@ -61,6 +61,12 @@ Cats pause to look around, dogs wag their tails, and sheep dip their heads to gr
 | Dismiss the animal under the crosshair | Left mouse button |
 | Spawn an animal with its tool equipped | Right mouse button on clear ground |
 | Prime the TNT under the crosshair | R |
+| Board, sit at the helm, stand, pilot, mount or dismount | G |
+| Leave a boat | X |
+| Use the equipped fire or projectile tool | Right mouse button |
+| Place equipped dynamite | Left mouse button |
+| Adjust throw power | [ and ] |
+| Extinguish fires in view | B |
 | Select a hotbar slot | 1–9 or mouse wheel |
 | Open the material palette | E |
 | Open the world atlas in an expanded world | M |
@@ -69,9 +75,23 @@ Cats pause to look around, dogs wag their tails, and sheep dip their heads to gr
 
 Aim the crosshair at a block within seven metres. The outline shows the block you can break or attach another material to. To climb a one-block bank from the water, swim toward it while holding **Space**. If the browser declines mouse capture, drag to look or use the arrow keys.
 
-Press **E**, choose one of the nine hotbar slots, then click a material to equip it. Switch slots and equip as many materials as you like. Press **E**, **Esc**, or **Done** to close the palette. Search by name or filter by category. Under **Tools**, equip a cat, dog, or sheep and right-click a clear patch of ground. Each animal gets a coat from its species’ palette. Left-click an animal to make it disappear.
+Press **E**, choose one of the nine hotbar slots, then click a material to equip it. Switch slots and equip as many materials as you like. Press **E**, **Esc**, or **Done** to close the palette. Search by name or filter by category. Under **Wildlife**, equip an animal and right-click a clear patch of ground. Each animal gets a coat from its species’ palette. Left-click an animal to dismiss it. Aim at a nearby horse and press **G** to mount. **W/S** move forward or back, **A/D** steer, **Shift** canters, and **Space** jumps. Press **G** again to dismount on clear ground.
 
 Flight speed is adjustable from 2 to 80 metres per second in **Settings → Flight speed**. The default is 11 m/s. This preference applies across worlds.
+
+### Take a boat out
+
+Open **E → Boats**, equip a boat, and right-click open water. Approach its side and press **G** to board. Walk to the helm and press **G** again to sit. **W/S** paddle, row, or apply motor power and reverse. **A/D** steer. Press **G** to stand and walk on the deck as the hull coasts. **X** steps off.
+
+The touring kayak has a double-ended paddle. One person operates the cedar rowboat's paired oars. The aluminum skiff has an outboard, the mahogany runabout is the fastest boat, and the 3 × 8 metre harbor launch has the most deck space.
+
+### Fly from the airfield
+
+Under **Aircraft**, equip the open-cockpit Harbor Biplane, the open-cockpit Courier Monoplane, or the enclosed Highwing 172 trainer. Right-click a level stretch of ground with room for both wings. The Tahoe airport runway is a good starting point. Stand by the cockpit and press **G**.
+
+Hold **W** to increase throttle. Use **←/→** for rudder on the runway. Around 36–44 knots, depending on the aircraft, briefly press **↓** or move the mouse down to raise the nose. Release to let the aircraft settle. **A/D** or horizontal mouse movement banks, **↑** lowers the nose, and **S** reduces throttle. Use **V** to switch between cockpit and chase views.
+
+For landing, align with the runway, reduce power, level the wings, and ease the descent onto the wheels. Hold **Space** to brake. The instrument panel shows airspeed, altitude, climb rate, throttle, and a stall indication. A hard or badly angled impact ejects the pilot and breaks the aircraft into short-lived fire and debris. The crash leaves the landscape intact.
 
 ### Light a campsite
 
@@ -86,6 +106,12 @@ Under **Plants**, build with meadow turf, pine duff, willow foliage and flowerin
 Under **Furniture**, choose an anvil, outhouse toilet, wood-fired furnace, wooden chair, or wooden table. Face the direction you want to build. The furnace needs two clear cells vertically, and the table needs two horizontally. Breaking either half removes the whole piece. To clear space with TNT, place it, aim at it, and press **R**. The striped block flashes briefly before clearing nearby blocks. Neighboring charges chain together. Nearby blasts launch the player and damage the suit. Grouped charges widen the crater, successive pushes add together, and solid cover dampens the impact. Suit integrity recovers after four seconds without a hit. Sprint becomes available again at 25% integrity.
 
 ![Anvil, outhouse toilet, lit furnace, chair and table built beside a river at dusk](docs/images/riverside-workshop.webp)
+
+### Fire and throwable tools
+
+Choose **Fire** under **Tools** and right-click a tile. Timber burns slowly, foliage burns faster, and fire on stone goes out quickly. Directly ignited grass or meadow turf becomes soil. Grass never receives or transmits spreading fire. Each burning fuel tile can ignite one face-sharing fuel tile, including above or below, and spread stops after two generations. Lava can ignite touching fuel. Water quenches neighboring flames. **B** extinguishes the fires in your view, and the pause menu has the same control. The one-block campfire provides steady light without spreading fire.
+
+Aim with the crosshair. **[** and **]** select one of five throw strengths, shown on the HUD. Right-click to throw either grenade or dynamite, or to launch an RPG projectile. The fragmentation grenade pushes nearby players, animals, and boats and leaves blocks and suit integrity intact. The incendiary grenade lights its impact tile and touching fuel. The RPG carves a small crater on contact. Dynamite can also be placed with a left-click. Its fuse starts when placed or when a throw lands. Its crater and knockback are stronger than the RPG's and weaker than TNT's. Either can prime nearby TNT. TNT never ignites a tile.
 
 ### Water and lava
 
@@ -103,7 +129,7 @@ In a world, open **Esc → Settings → World clock**. Set dawn, day, dusk and n
 
 ## Saves
 
-Voxelia saves block edits, liquids, placed and dismissed animals, the world clock, player position, camera mode, hotbar assignments, flashlight state and your atlas points per world. Worlds created with v0.1.0 open with their original blocks and the default hotbar. Open the same local address in the same browser profile to continue. Clearing site data deletes those saves. If the browser denies access to local storage, the launcher indicates that worlds are available only for the current session.
+Voxelia saves boats, aircraft, riding state, burning tiles, projectiles, block edits, liquids, placed and dismissed animals, the world clock, player position, camera mode, hotbar assignments, flashlight state and your atlas points per world. Worlds created with v0.1.0 open with their original blocks and the default hotbar. Open the same local address in the same browser profile to continue. Clearing site data deletes those saves. If the browser denies access to local storage, the launcher indicates that worlds are available only for the current session.
 
 ## The challenge
 

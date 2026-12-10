@@ -1,3 +1,4 @@
+import { adventureIcon } from './adventure-icons.js';
 import { workshopIcon } from './workshop-icon.js';
 import { BLOCK, MATERIALS } from './terrain.js';
 
@@ -144,7 +145,7 @@ function plant(id) {
 
 export function materialIcon(material) {
   const { id, color, object } = material;
-  let art = workshopIcon(material);
+  let art = adventureIcon(material) ?? workshopIcon(material);
   if (!art && object) art = plant(id);
   if (id === BLOCK.AIR)
     art =

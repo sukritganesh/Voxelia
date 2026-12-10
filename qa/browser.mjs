@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { verifyFieldTools } from './field-tools.mjs';
 import { verifyWorkshop } from './workshop.mjs';
 import { verifyGardenLights } from './garden-lights.mjs';
 import { verifyWorldClock } from './clock.mjs';
@@ -156,6 +157,7 @@ try {
   await context.close();
   await verifySandbox(browser);
   await verifyWorkshop(browser);
+  await verifyFieldTools(browser);
   await verifyGardenLights(browser);
   await verifyWildlife(browser);
   await verifyFluids(browser);
