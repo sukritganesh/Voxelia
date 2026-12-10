@@ -6,13 +6,13 @@ A single-player voxel sandbox for the desktop browser. Explore river valleys, cl
 
 ## Play on Linux
 
-Download Voxelia v0.6.0 for Linux. Choose **amd64** for an x86-64 Intel or AMD PC, or **arm64** for 64-bit ARM. Both launchers include the Lake Tahoe survey and airport and open the game in your desktop browser. [Voxelia v0.6.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.6.0)
+Download Voxelia v0.6.1 for Linux. Choose **amd64** for an x86-64 Intel or AMD PC, or **arm64** for 64-bit ARM. Both launchers include the Lake Tahoe survey and airport and open the game in your desktop browser. [Voxelia v0.6.1 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.6.1)
 
 For an x86-64 PC, run these commands in your download directory.
 
 ```sh
-tar -xzf voxelia-0.6.0-linux-amd64.tar.gz
-cd voxelia-0.6.0-linux-amd64
+tar -xzf voxelia-0.6.1-linux-amd64.tar.gz
+cd voxelia-0.6.1-linux-amd64
 ./voxelia
 ```
 
@@ -34,7 +34,7 @@ Press **M** to open the world atlas, select a landmark on the relief map, and ch
 
 ![World atlas with a saved camp on Tahoe’s west shore](docs/images/world-atlas.webp)
 
-In the Tahoe atlas, choose **Lake Tahoe Airport → Travel here** to stand on the apron facing the terminal. This branch’s preview squares the 2.60 km runway, taxiway and fourteen lidar-derived buildings to the voxel grid. The runway, apron and hangar floors meet at one level. The runway midpoint stays in the same spot in the basin. Fly above the field with **F** and **Space**, or set the world clock after sunset to see the edge lights and rotating beacon. [Airfield reconstruction and sources](docs/lake-tahoe-airport.md)
+In the Tahoe atlas, choose **Lake Tahoe Airport → Travel here** to stand on the apron facing the terminal. The 2.60 km runway runs due north–south, with a parallel taxiway and fourteen lidar-derived buildings aligned to the voxel grid. You can walk from the runway across the apron to the hangar doors at one elevation. Fly above the field with **F** and **Space**, or set the world clock after sunset to see the edge lights and rotating beacon. [Airfield reconstruction and sources](docs/lake-tahoe-airport.md)
 
 ![Lake Tahoe Airport runway, taxiways and west-side buildings from the air in Voxelia](docs/images/tahoe-airport.webp)
 

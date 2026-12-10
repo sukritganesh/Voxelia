@@ -6,7 +6,7 @@ In **Lake Tahoe Basin**, press **M**, select **Lake Tahoe Airport**, then choose
 
 ## Grid alignment
 
-In this preview the airfield turns approximately 11° around the surveyed runway midpoint, putting runway 18/36 on the north–south block axis. The midpoint moves less than one metre. The scale, threshold offsets and arrangement of the airport follow the sources below. The runway edges and taxiway striping follow straight voxel rows, and buildings have square wall corners. The runway, taxiways, apron, parking and thirteen building slabs share ground block **Y 569**, with the walkable surface at **Y 570**. The former control tower keeps its raised hillside footing.
+The airfield is rotated approximately 11° around the surveyed runway midpoint, putting runway 18/36 on the north–south block axis. The modeled midpoint is less than one metre from the surveyed midpoint. The scale, threshold offsets and arrangement of the airport follow the sources below. The runway edges and taxiway striping follow straight voxel rows, and buildings have square wall corners. The runway, taxiways, apron, parking and thirteen building slabs share ground block **Y 569**, with the walkable surface at **Y 570**. The former control tower keeps its raised hillside footing.
 
 ## Source measurements
 
