@@ -10,7 +10,7 @@ test('the Tahoe preset contains editable town voxels, fixed parking bays and a t
   const terrain = createTerrain('south-shore', 'tahoe', { format: 2, survey });
   const store = new BlockStore(terrain, {});
   const { town } = terrain;
-  assert.equal(town.buildings.count, 8895);
+  assert.equal(town.buildings.count, 8973);
   assert.equal(town.parked.length, 5);
   for (const car of town.parked) {
     const { x, y, z } = car;

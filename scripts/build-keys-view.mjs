@@ -29,11 +29,18 @@ const water = Array.from({ length: 8 }, (_, depth) => {
 const { sample, town } = await loadTahoeSurvey(async (url) => new Response(await readFile(url)));
 const { minX, minZ, width, height } = KEYS_MAP;
 const pixels = Buffer.alloc(width * height * 4);
+const blendMetres = 96;
+const toOpenLake = new Uint8Array(width * height).fill(blendMetres);
+const offshoreDepth = new Uint8Array(width * height);
 for (let row = 0; row < height; row++) {
   const z = minZ + row;
   for (let col = 0; col < width; col++) {
     const x = minX + col;
-    const c = town.column(x, z, sample(x, z), false);
+    const natural = sample(x, z);
+    const overlay = town.column(x, z, natural, false);
+    // Continue the measured lakebed beyond the inset. Otherwise its artificial
+    // survey cut line would show as a colour boundary on uninterrupted water.
+    const c = overlay ?? (natural.waterLevel > natural.height ? natural : null);
     if (!c) continue;
     const depth = Math.max(0, Math.min(7, c.waterLevel - c.height));
     // The only above-ground structures within this window after excluding
@@ -43,9 +50,36 @@ for (let row = 0; row < height; row++) {
       id === BLOCK.WATER ? water[depth] : c.biome === 'Forest' ? forestFloor : palette[id];
     const noise = ((Math.imul(x, 73856093) ^ Math.imul(z, 19349663)) >>> 0) % 7;
     const grain = (noise - 3) * (id === BLOCK.WATER ? 0.35 : 1);
-    const dest = (row * width + col) * 4;
+    const index = row * width + col;
+    if (id === BLOCK.WATER) {
+      if (!overlay) toOpenLake[index] = 0;
+      else if (natural.waterLevel > natural.height)
+        offshoreDepth[index] = Math.min(7, natural.waterLevel - natural.height);
+    }
+    const dest = index * 4;
     for (let i = 0; i < 3; i++) pixels[dest + i] = rgb[i] + grain;
-    pixels[dest + 3] = 255;
+    const border = Math.min(col, row, width - 1 - col, height - 1 - row);
+    pixels[dest + 3] = id === BLOCK.WATER ? Math.round(255 * Math.min(1, border / 48)) : 255;
+  }
+}
+
+// The mapped lagoon soundings meet the coarser lake survey on an artificial
+// polygon. Feather their water colours there, away from the berths and banks.
+// Two grid sweeps give the distance in metres to the unmodified open lake.
+for (let i = 0; i < toOpenLake.length; i++) {
+  if (i % width) toOpenLake[i] = Math.min(toOpenLake[i], toOpenLake[i - 1] + 1);
+  if (i >= width) toOpenLake[i] = Math.min(toOpenLake[i], toOpenLake[i - width] + 1);
+}
+for (let i = toOpenLake.length - 1; i >= 0; i--) {
+  if (i % width < width - 1) toOpenLake[i] = Math.min(toOpenLake[i], toOpenLake[i + 1] + 1);
+  if (i + width < toOpenLake.length)
+    toOpenLake[i] = Math.min(toOpenLake[i], toOpenLake[i + width] + 1);
+  if (offshoreDepth[i] && toOpenLake[i] < blendMetres) {
+    const mix = toOpenLake[i] / blendMetres;
+    for (let channel = 0; channel < 3; channel++)
+      pixels[i * 4 + channel] = Math.round(
+        mix * pixels[i * 4 + channel] + (1 - mix) * water[offshoreDepth[i]][channel],
+      );
   }
 }
 

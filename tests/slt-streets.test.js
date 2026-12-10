@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
 import { BLOCK } from '../src/terrain.js';
+import { loadTownWaterfront } from '../src/slt-waterfront.js';
 import { createTownStreets, loadTownStreets } from '../src/slt-streets.js';
 
 const survey = await loadTownStreets(async (url) => new Response(await readFile(url)));
@@ -74,4 +76,39 @@ test('parcel clipping covers exactly the same surveyed cells as street shoulders
         );
       }
   }
+});
+
+test('street blocks use long cardinal runs and every Keys centerline metre is driveable on land or bridge', async () => {
+  const url = new URL('../assets/tahoe/slt-streets.vtz', import.meta.url);
+  const { paths } = JSON.parse(gunzipSync(await readFile(url)));
+  const waterfront = await loadTownWaterfront(async (url) => new Response(await readFile(url)));
+  const b = waterfront.bounds;
+  let bends = 0,
+    arterialBends = 0,
+    keysLength = 0;
+  for (const [, kind, x0, z0, firstAxis, ...legs] of paths) {
+    let x = x0,
+      z = z0,
+      axis = firstAxis;
+    bends += legs.length - 1;
+    if (kind >= 2) arterialBends += legs.length - 1;
+    for (const leg of legs) {
+      for (let d = 0; d !== leg; d += Math.sign(leg)) {
+        const u = x + (axis === 0 ? d : 0),
+          v = z + (axis === 1 ? d : 0);
+        if (u < b.x || v < b.z || u >= b.x + b.width || v >= b.z + b.height) continue;
+        keysLength++;
+        if (!waterfront.waterDepth(u, v)) continue;
+        const crossing = waterfront.column(u, v, land);
+        assert.ok(crossing.building && crossing.building.top > crossing.waterLevel);
+      }
+      if (axis === 0) x += leg;
+      else z += leg;
+      axis = 1 - axis;
+    }
+  }
+  assert.ok(arterialBends < 600 && bends < 6000);
+  assert.ok(keysLength > 41000);
+  assert.equal(survey.pavement(5412, 17044).name, 'El Capitan Way');
+  assert.equal(survey.pavement(5392, 17052), null);
 });
