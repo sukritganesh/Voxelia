@@ -32,6 +32,10 @@ export const groups = {
     ...EQUIPPABLE_MATERIALS.filter((m) => ['bark', 'birch'].includes(m.texture)).map((m) => m.id),
   ],
   Workshop: [
+    BLOCK.CLAPBOARD,
+    BLOCK.CREAM_SIDING,
+    BLOCK.ROOF_SHINGLES,
+    BLOCK.RED_ROOF,
     BLOCK.BRICK,
     BLOCK.COBBLE,
     BLOCK.STONE_BRICK,

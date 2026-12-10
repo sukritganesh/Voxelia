@@ -52,6 +52,15 @@ export const materialPatterns = `
     float blockShade = hash(vec2(floor(x/8.), row) + block);
     if (mod(y,4.) < 1. || mod(x,8.) < 1.) color *= .68;
     else color *= .90 + .20 * blockShade;
+  } else if (id == ${BLOCK.CLAPBOARD} || id == ${BLOCK.CREAM_SIDING}) {
+    float lap = mod(pix.y, 4.);
+    color *= lap < 1. ? .78 : lap < 2. ? 1.07 : 1.;
+    pattern *= .4;
+  } else if (id == ${BLOCK.ROOF_SHINGLES} || id == ${BLOCK.RED_ROOF}) {
+    float row = floor(pix.y/4.);
+    float col = pix.x + 4.*mod(row,2.);
+    color *= mod(pix.y,4.) < 1. || mod(col,8.) < 1. ? .74 : 1.;
+    color *= .94 + .13*hash(vec2(floor(col/8.),row) + block);
   } else if (id == ${BLOCK.BIRCH_WOOD} || id == ${BLOCK.ASPEN_LOG}) {
     if (f == 2 || f == 3) {
       float ring = floor(max(abs(pix.x-7.5), abs(pix.y-7.5)));
