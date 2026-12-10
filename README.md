@@ -6,13 +6,13 @@ A single-player voxel sandbox for the desktop browser. Explore river valleys, cl
 
 ## Play on Linux
 
-The latest stable Linux release is v0.3.0. To try the expanded worlds and Lake Tahoe preview, run this branch from source or build its Linux archives using the instructions below. For the stable release, choose **amd64** for x86-64 Intel or AMD PCs, or **arm64** for 64-bit ARM. The executable includes all game files and opens your desktop browser. [Voxelia v0.3.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.3.0)
+Download Voxelia v0.4.0 for Linux. Choose **amd64** for an x86-64 Intel or AMD PC, or **arm64** for 64-bit ARM. Both launchers include the Lake Tahoe survey and open the game in your desktop browser. [Voxelia v0.4.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.4.0)
 
 For an x86-64 PC, run these commands in your download directory.
 
 ```sh
-tar -xzf voxelia-0.3.0-linux-amd64.tar.gz
-cd voxelia-0.3.0-linux-amd64
+tar -xzf voxelia-0.4.0-linux-amd64.tar.gz
+cd voxelia-0.4.0-linux-amd64
 ./voxelia
 ```
 
