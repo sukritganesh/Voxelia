@@ -29,8 +29,8 @@ export async function verifyLighting(page) {
       return Array.from(pixel);
     }
     let renderer;
-    function sampleGround(lighting) {
-      renderer.draw(eye, basis, null, 0, false, null, lighting);
+    function sampleGround(lighting, beam) {
+      renderer.draw(eye, basis, null, 0, false, null, lighting, beam);
       return centerPixel();
     }
     // A small red triangle near the far map edge disappears if vertex positions
@@ -80,6 +80,30 @@ export async function verifyLighting(page) {
         renderer.setQuality(profile);
         return { day: sampleGround(lightAt(720)), night: sampleGround(lightAt(0)) };
       });
+      const midnight = lightAt(0);
+      const local = ['performance', 'balanced', 'high'].map((profile) => {
+        renderer.setQuality(profile);
+        const dark = sampleGround(midnight);
+        const beam = sampleGround(midnight, { eye, forward: basis.forward });
+        const offAxis = sampleGround(midnight, { eye, forward: basis.right });
+        function lamp(id) {
+          store.remember(2002, 64, 2000, id);
+          renderer.invalidate(2002, 2000);
+          return sampleGround(midnight);
+        }
+        const torch = lamp(BLOCK.TORCH);
+        const fire = lamp(BLOCK.CAMPFIRE);
+        const oil = lamp(BLOCK.OIL_LAMP);
+        const removed = lamp(BLOCK.AIR);
+        return { dark, beam, offAxis, torch, fire, oil, removed };
+      });
+      // This block lies on the moon ray from the sample but outside the view ray.
+      store.remember(2000, 66, 1997, BLOCK.STONE);
+      renderer.invalidate(2000, 1997);
+      const moonShadow = sampleGround(midnight);
+      store.remember(2000, 66, 1997, BLOCK.AIR);
+      renderer.invalidate(2000, 1997);
+      const moonlight = sampleGround(midnight);
       // Aim above a flat world. Both cameras look at the same altitude, but
       // only the first one points directly at the midday solar disc.
       const noon = lightAt(720);
@@ -124,8 +148,17 @@ export async function verifyLighting(page) {
         return error;
       };
       const memory = fallbackScene();
+      const noLamp = sampleGround(midnight);
+      store.remember(2002, 64, 2000, BLOCK.OIL_LAMP);
+      renderer.invalidate(2002, 2000);
+      const fallbackLamp = sampleGround(midnight);
       return {
+        noLamp,
+        fallbackLamp,
         profiles,
+        local,
+        moonlight,
+        moonShadow,
         phases,
         morning,
         afternoon,
@@ -156,10 +189,22 @@ export async function verifyLighting(page) {
   for (const { day, night } of result.phases) {
     assert.ok(day[0] > 2 * night[0], 'Night must visibly dim terrain on every quality profile');
   }
+  for (const { dark, beam, offAxis, torch, fire, oil, removed } of result.local) {
+    assert.ok(beam[0] > dark[0] + 35, 'The flashlight must light terrain ahead');
+    assert.deepEqual(offAxis, dark, 'The beam must turn away with the player');
+    assert.ok(torch[0] > dark[0] + 10, 'A torch must light the nearby floor');
+    assert.ok(fire[0] > torch[0] && oil[0] > fire[0], 'Fixtures must follow their light ranges');
+    assert.deepEqual(removed, dark, 'Removing the last emitter must darken the floor');
+  }
+  assert.ok(result.moonlight[2] > result.moonShadow[2] + 8, 'Moonlight must cast a cool shadow');
   for (const fallback of [result.limited, result.memory]) {
     assert.equal(fallback.quality, 'balanced');
     assert.equal(fallback.error, 0);
     assert.deepEqual(fallback.pixel, [255, 0, 0, 255], 'Sub-meter geometry must retain its shape');
   }
+  assert.ok(
+    result.fallbackLamp[0] > result.noLamp[0] + 20,
+    'A lamp must still light terrain if texture storage is full',
+  );
   assert.ok(result.released, 'Release the texture when the driver rejects its storage');
 }

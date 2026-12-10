@@ -153,9 +153,19 @@ dialog:has(.material-picker) .modal-head,
   font: 9px var(--mono);
 }
 .palette-instruction {
-  margin: 7px 0 0;
+  margin: 0;
   font-size: 13px;
   color: var(--muted);
+}
+.palette-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+.palette-done {
+  min-height: 32px;
 }
 @media (max-width: 545px) {
   dialog:has(.material-picker) #dialog-content {

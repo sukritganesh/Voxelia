@@ -66,6 +66,7 @@ export async function verifyWildlife(browser) {
     const picker = page.getByRole('dialog', { name: 'Material palette' });
     await picker.getByRole('button', { name: 'Tools', exact: true }).press('Enter');
     await picker.getByRole('button', { name: 'Equip Spawn dog', exact: true }).press('Enter');
+    await page.keyboard.press('e');
     await picker.waitFor({ state: 'hidden' });
     await page.mouse.down({ button: 'right' });
     await page.mouse.up({ button: 'right' });

@@ -12,6 +12,7 @@ import {
 } from './tahoe-landscape.js';
 import { ShadowVolume, shadowGLSL } from './voxel-shadows.js';
 import { materialPatterns } from './material-patterns.js';
+import { LampField, lampGLSL } from './lamp-light.js';
 import { lightAt } from './world-clock.js';
 export { viewBasis } from './camera.js';
 
@@ -87,7 +88,7 @@ function glColor(hex) {
     'vec3(' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => (c / 255).toFixed(4)).join(',') + ')'
   );
 }
-const palette = MATERIALS.filter(Boolean)
+const palette = MATERIALS.filter((m) => !m.fixture && !m.species)
   .map((m) => 'if (id == ' + m.id + ') return ' + glColor(m.color) + ';')
   .join('\n');
 // The same sky, twilight and ambient colors reach the horizon, nearby blocks,
@@ -100,7 +101,7 @@ vec3 horizonColor() {
   return mix(clear, vec3(.89,.57,.39), skyLevels.y*.84);
 }
 vec3 ambientLight() {
-  vec3 fill = mix(vec3(.26,.32,.47), vec3(.79,.84,.91), skyLevels.x);
+  vec3 fill = mix(vec3(.19,.23,.33), vec3(.79,.84,.91), skyLevels.x);
   return mix(fill, vec3(.65,.57,.60), skyLevels.y*.65);
 }
 vec3 ambientWater() {
@@ -111,6 +112,11 @@ vec3 terrainTint() {
     mix(vec3(1.),vec3(1.,.83,.73),skyLevels.y);
 }`;
 const DEFAULT_LIGHTING = lightAt(840);
+const localUniforms = ['lampMap', 'lampOrigin', 'beamOrigin', 'beamDirection'];
+const emissiveIds =
+  MATERIALS.filter((m) => m.emissive)
+    .map((m) => 'id == ' + m.id)
+    .join(' || ') || 'false';
 const terrainFragment = (traced, tahoe) => `
 precision FRAG_PREC float;
 varying FRAG_PREC vec2 tile;
@@ -118,6 +124,7 @@ varying FRAG_PREC vec3 world, offset;
 varying FRAG_PREC float side, kind, ao;
 uniform float time, submerged, fogEnd;
 ${CLOCK_LIGHT}
+${lampGLSL}
 ${traced ? shadowGLSL : ''}
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx)*.1031);
@@ -203,7 +210,7 @@ void main() {
   }
   float distanceToEye = length(offset);
   pattern *= 1.-.83*smoothstep(16.,66.,distanceToEye);
-  float emission = 0.;
+  float emission = (${emissiveIds}) ? 1. : 0.;
   if (id == ${BLOCK.WATER}) {
     vec2 waterPlane = f==2 || f==3 ? world.xz : vec2(world.x+world.z, world.y+time*.7);
     vec2 waterPixel=floor(waterPlane*12.)/12.;
@@ -231,9 +238,11 @@ void main() {
   vec3 normal = f==0 ? vec3(1,0,0) : f==1 ? vec3(-1,0,0) : f==3 ? vec3(0,-1,0) :
                 f==4 ? vec3(0,0,1) : f==5 ? vec3(0,0,-1) : vec3(0,1,0);
   float direct = max(dot(normal, sunlight), 0.) * smoothstep(-.015,.09,sunlight.y);
-  ${traced ? 'if (direct > 0.) direct *= sunVisibility(world);' : ''}
+  float moon = max(dot(normal, -sunlight), 0.) * smoothstep(.02,.32,-sunlight.y);
+  ${traced ? 'if (direct > 0.) direct *= skyVisibility(world,sunlight); else if (moon > 0.) moon *= skyVisibility(world,-sunlight);' : ''}
   vec3 sunshine = mix(vec3(.69,.55,.38), vec3(.92,.47,.22), skyLevels.y);
   vec3 light = ambientLight() * (.87 + .12*normal.y) + direct * sunshine;
+  light += vec3(.13,.21,.34)*moon + localLight(offset, normal);
   color *= mix(light, vec3(1.), emission) * (1. + pattern + variation*.054) * mix(.77,1.,ao);
   float fog = smoothstep(30.,fogEnd,distanceToEye)*.92;
   vec3 haze = horizonColor();
@@ -397,14 +406,16 @@ precision FRAG_PREC float;
 varying FRAG_PREC vec3 color, offset;
 uniform float submerged, fogEnd;
 ${CLOCK_LIGHT}
+${lampGLSL}
 ${traced ? 'uniform highp vec3 eye;\n' + shadowGLSL : ''}
 void main() {
   float dist = length(offset);
   float fog = smoothstep(30.,fogEnd,dist)*.92;
   vec3 haze = horizonColor();
   if (submerged>.5) { fog=max(fog,smoothstep(1.,20.,dist)); haze=ambientWater(); }
-  vec3 lit = color * terrainTint();
-  ${traced ? 'if (sunlight.y > .01) lit *= mix(vec3(.66,.72,.80),vec3(1.05,1.02,.97),sunVisibility(offset+eye));' : ''}
+  vec3 lit = color * (terrainTint() + vec3(.035,.07,.12)*smoothstep(.02,.32,-sunlight.y));
+  ${traced ? 'if (sunlight.y > .01) lit *= mix(vec3(.66,.72,.80),vec3(1.05,1.02,.97),skyVisibility(offset+eye,sunlight));' : ''}
+  lit += color * localLight(offset, vec3(0.,0.,0.));
   gl_FragColor=vec4(mix(lit,haze,fog),1.);
 }`;
 const lineVertex = `attribute vec3 pos; uniform vec3 origin; ${CAMERA} void main(){gl_Position=project(origin+(pos-.5)*1.006+.5);}`;
@@ -486,6 +497,7 @@ export class VoxelRenderer {
     this.gl = gl;
     this.store = store;
     this.meshes = new Map();
+    this.lamps = new LampField(gl);
     const tahoe = store.terrain.preset === 'tahoe';
     this.queue = [];
     this.center = '';
@@ -496,7 +508,16 @@ export class VoxelRenderer {
         terrainVertex,
         terrainFragment(traced, tahoe),
         ['pos', 'uv', 'face', 'material', 'shade'],
-        [...camera, 'origin', 'time', 'submerged', 'fogEnd', 'occupancy', 'shadowOrigin'],
+        [
+          ...camera,
+          'origin',
+          'time',
+          'submerged',
+          'fogEnd',
+          'occupancy',
+          'shadowOrigin',
+          ...localUniforms,
+        ],
       );
     this.actorProgram = (traced) =>
       createProgram(
@@ -504,7 +525,7 @@ export class VoxelRenderer {
         actorVertex,
         actorFragment(traced),
         ['pos', 'tint'],
-        [...camera, 'submerged', 'fogEnd', 'occupancy', 'shadowOrigin'],
+        [...camera, 'submerged', 'fogEnd', 'occupancy', 'shadowOrigin', ...localUniforms],
       );
     this.terrain = this.materialProgram(false);
     this.actor = this.actorProgram(false);
@@ -561,7 +582,8 @@ export class VoxelRenderer {
     return quality;
   }
 
-  invalidate(x, z) {
+  invalidate(x, z, relight = true) {
+    if (relight) this.lamps.invalidate(x, z);
     if (this.shadows) this.shadows.dirty = true;
     const cx = Math.floor(x / CHUNK_SIZE),
       cz = Math.floor(z / CHUNK_SIZE);
@@ -588,6 +610,7 @@ export class VoxelRenderer {
   }
 
   resetWorld() {
+    this.lamps.dirty = true;
     for (const m of this.meshes.values()) this.gl.deleteBuffer(m.buffer);
     this.clearLandscape();
     this.meshes.clear();
@@ -662,7 +685,16 @@ export class VoxelRenderer {
     }
   }
 
-  draw(eye, basis, target, time, submerged, actorVertices, lighting = DEFAULT_LIGHTING) {
+  draw(
+    eye,
+    basis,
+    target,
+    time,
+    submerged,
+    actorVertices,
+    lighting = DEFAULT_LIGHTING,
+    beam = null,
+  ) {
     const { gl, canvas, profile } = this;
     const traced = this.quality === 'high';
     const ratio = Math.min(
@@ -678,6 +710,7 @@ export class VoxelRenderer {
     }
     gl.viewport(0, 0, w, h);
     this.stream(eye, basis.forward);
+    this.lamps.update(this.store, eye);
     if (traced) this.shadows.update(this.store, eye);
     const setup = (p) => {
       gl.useProgram(p.program);
@@ -688,6 +721,19 @@ export class VoxelRenderer {
       gl.uniform3fv(p.upV, basis.up);
       gl.uniform3fv(p.forwardV, basis.forward);
       gl.uniform2f(p.lens, (FOCAL_LENGTH * h) / w, FOCAL_LENGTH);
+    };
+    const bindLocalLight = (p) => {
+      this.lamps.bind(p, eye);
+      if (beam) {
+        gl.uniform4f(
+          p.beamOrigin,
+          beam.eye[0] - eye[0],
+          beam.eye[1] - eye[1],
+          beam.eye[2] - eye[2],
+          1,
+        );
+        gl.uniform3fv(p.beamDirection, beam.forward);
+      } else gl.uniform4f(p.beamOrigin, 0, 0, 0, 0);
     };
     const bind = (index, n, stride, offset) => {
       gl.enableVertexAttribArray(index);
@@ -723,6 +769,7 @@ export class VoxelRenderer {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     const t = traced ? this.tracedTerrain : this.terrain;
     setup(t);
+    bindLocalLight(t);
     if (traced) this.shadows.bind(t);
     gl.uniform1f(t.fogEnd, Math.min(4096, fogEnd));
     gl.uniform1f(t.time, time);
@@ -748,6 +795,7 @@ export class VoxelRenderer {
     if (actorVertices?.length) {
       const actor = traced ? this.tracedActor : this.actor;
       setup(actor);
+      bindLocalLight(actor);
       if (traced) this.shadows.bind(actor);
       gl.uniform1f(actor.fogEnd, Math.min(4096, fogEnd));
       gl.uniform1f(actor.submerged, +submerged);
@@ -772,6 +820,7 @@ export class VoxelRenderer {
   dispose() {
     for (const m of this.meshes.values()) this.gl.deleteBuffer(m.buffer);
     this.shadows?.dispose();
+    this.lamps.dispose();
     this.surveyMaps?.dispose();
     this.gl.deleteBuffer(this.actorData);
     this.gl.deleteBuffer(this.skyData);

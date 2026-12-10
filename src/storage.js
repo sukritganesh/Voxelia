@@ -10,7 +10,7 @@ function blockRegion(key) {
 
 function openDatabase(factory) {
   return new Promise((resolve, reject) => {
-    const request = factory.open(DB_NAME, 2);
+    const request = factory.open(DB_NAME, 3);
     request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result;
       if (oldVersion === 0) {
@@ -20,7 +20,13 @@ function openDatabase(factory) {
         edits.createIndex('byWorld', 'worldId');
       }
       // v1 edits belong to classic worlds, which still read their original byWorld index.
-      request.transaction.objectStore('edits').createIndex('byRegion', ['worldId', 'region']);
+      if (oldVersion < 2)
+        request.transaction.objectStore('edits').createIndex('byRegion', ['worldId', 'region']);
+      if (oldVersion < 3)
+        db.createObjectStore('atlasPoints', { keyPath: ['worldId', 'id'] }).createIndex(
+          'byWorld',
+          'worldId',
+        );
     };
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -52,7 +58,8 @@ function transaction(db, storeNames, mode, requests) {
 function temporaryStorage() {
   const worlds = new Map(),
     players = new Map(),
-    edits = new Map();
+    edits = new Map(),
+    points = new Map();
   return {
     persistent: false,
     async listWorlds() {
@@ -70,6 +77,16 @@ function temporaryStorage() {
     },
     async loadPlayer(id) {
       return structuredClone(players.get(id) ?? null);
+    },
+    async listAtlasPoints(worldId) {
+      return structuredClone(Array.from(points.get(worldId)?.values() ?? []));
+    },
+    async putAtlasPoint(worldId, point) {
+      if (!points.has(worldId)) points.set(worldId, new Map());
+      points.get(worldId).set(point.id, structuredClone(point));
+    },
+    async removeAtlasPoint(worldId, id) {
+      points.get(worldId)?.delete(id);
     },
     async loadNearbyEdits(id, x, z) {
       return Object.fromEntries(
@@ -128,6 +145,22 @@ export async function openWorldStorage() {
         tx.objectStore('players').get(id),
       ]);
       return entry?.snapshot ?? null;
+    },
+    async listAtlasPoints(worldId) {
+      const [rows] = await transaction(db, 'atlasPoints', 'readonly', (tx) => [
+        tx.objectStore('atlasPoints').index('byWorld').getAll(worldId),
+      ]);
+      return rows.map(({ worldId: _, ...point }) => point);
+    },
+    async putAtlasPoint(worldId, point) {
+      await transaction(db, 'atlasPoints', 'readwrite', (tx) => [
+        tx.objectStore('atlasPoints').put({ ...point, worldId }),
+      ]);
+    },
+    async removeAtlasPoint(worldId, id) {
+      await transaction(db, 'atlasPoints', 'readwrite', (tx) => [
+        tx.objectStore('atlasPoints').delete([worldId, id]),
+      ]);
     },
     async loadNearbyEdits(id, x, z) {
       const regions = await transaction(db, 'edits', 'readonly', (tx) => {

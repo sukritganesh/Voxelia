@@ -64,6 +64,20 @@ export const materialPatterns = `
   } else if (id == ${BLOCK.MOSS}) {
     if (fleck < .48) color = mix(color, vec3(.43,.45,.40), .85);
     if (grain > .84) color *= 1.1;
+  } else if (id == ${BLOCK.MEADOW_TURF}) {
+    if (f != 2 && (f == 3 || pix.y < 10. + floor(fleck * 3.))) color = vec3(.44,.34,.22);
+    else if (fleck < .16) color = mix(color,vec3(.71,.73,.42),.62);
+  } else if (id == ${BLOCK.PINE_DUFF}) {
+    vec2 needles = vec2(mod(pix.x + 2.*pix.y, 8.), floor(pix.y / 4.));
+    if (needles.x < 1.5 && hash(needles.yy + block) > .3) color *= 1.3;
+    if (fleck < .22) color *= .74;
+  } else if (id == ${BLOCK.WILLOW_FOLIAGE}) {
+    float leaf = hash(vec2(floor(pix.x*.5),floor((pix.y+pix.x)*.23)) + block);
+    color *= .78 + leaf*.36;
+    if (leaf > .84) color += vec3(.08,.09,.055);
+  } else if (id == ${BLOCK.HEATHER}) {
+    if (fleck > .73 && grain > .36) color = mix(vec3(.57,.33,.47),vec3(.81,.60,.71),grain);
+    else color *= .82 + .25*grain;
   } else if (id == ${BLOCK.OBSIDIAN}) {
     float fracture = mod(pix.x + floor(pix.y*.67) + floor(sin(pix.y*.5)*1.4) + 16., 13.);
     color *= .74 + .26*fleck;

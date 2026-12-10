@@ -77,6 +77,7 @@ export async function verifyFluids(browser) {
       await page.keyboard.press('e');
       const palette = page.getByRole('dialog', { name: 'Material palette' });
       await palette.getByRole('button', { name: `Equip ${name}`, exact: true }).press('Enter');
+      await page.keyboard.press('e');
       await palette.waitFor({ state: 'hidden' });
     }
     const click = async (button) => {

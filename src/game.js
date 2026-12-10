@@ -1,7 +1,13 @@
 import { FluidSimulation, sampleFluid } from './fluids.js';
 import { fluidInfo } from './fluid-catalog.js';
 import { WorldClock } from './world-clock.js';
-import { objectCells, placementCells, inBounds } from './workshop.js';
+import {
+  objectCells,
+  placementCells,
+  inBounds,
+  supportsAttachment,
+  attachedCells,
+} from './workshop.js';
 import { Charges } from './tnt.js';
 import {
   createTerrain,
@@ -33,6 +39,12 @@ export const HOTBAR = Object.freeze(
 );
 
 const JUMP_SPEED = 8.15;
+export const FLIGHT_SPEED = Object.freeze({ min: 2, default: 11, max: 80 });
+export function flightSpeed(value) {
+  return Number.isFinite(value)
+    ? Math.min(FLIGHT_SPEED.max, Math.max(FLIGHT_SPEED.min, Math.round(value)))
+    : FLIGHT_SPEED.default;
+}
 const HALF_WIDTH = 0.29,
   HEIGHT = 1.76,
   EYE = 1.59;
@@ -48,6 +60,7 @@ const keysUsed = new Set([
   'KeyF',
   'KeyR',
   'KeyV',
+  'KeyL',
   'KeyE',
   'KeyM',
   'Escape',
@@ -216,6 +229,7 @@ export class Game {
     this.canvas = canvas;
     const { edits, ...settings } = options;
     this.options = settings;
+    this.options.flightSpeed = flightSpeed(settings.flightSpeed);
     this.terrain = start.terrain;
     this.store = new BlockStore(this.terrain, edits);
     this.renderer = new VoxelRenderer(canvas, this.store, this.options.quality);
@@ -241,9 +255,13 @@ export class Game {
     this.hotbar = restoreHotbar(saved?.hotbar);
     this.slot = Number.isInteger(saved?.slot) ? clamp(saved.slot, 0, this.hotbar.length - 1) : 0;
     this.thirdPerson = saved?.thirdPerson === true;
+    this.flashlight = saved?.flashlight === true;
     this.wildlife = new Wildlife(this.store, options.seed, this.player, saved?.wildlife);
     this.actorMesh = new ActorMesh();
     this.velocity = 0;
+    this.knockback = { x: 0, y: 0, z: 0 };
+    this.integrity = Number.isFinite(saved?.integrity) ? clamp(saved.integrity, 0, 100) : 100;
+    this.recoveryDelay = this.integrity < 100 ? 4 : 0;
     this.grounded = false;
     this.eyeOffset = 0;
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -289,6 +307,10 @@ export class Game {
           this.editCell(hit.x, hit.y, hit.z, BLOCK.PRIMED_TNT);
           this.flushEdits();
         }
+      }
+      if (e.code === 'KeyL') {
+        this.flashlight = !this.flashlight;
+        this.lastHud = 0;
       }
       if (e.code === 'KeyV') this.toggleView();
       if (e.code === 'KeyF') {
@@ -413,9 +435,11 @@ export class Game {
         : {}),
       flying: this.flying,
       thirdPerson: this.thirdPerson,
+      flashlight: this.flashlight,
       clock: this.clock.snapshot(),
       wildlife: this.wildlife.snapshot(),
       hotbar: this.hotbar.map((m) => m.id),
+      integrity: this.integrity,
       slot: this.slot,
     };
     try {
@@ -551,6 +575,7 @@ export class Game {
       this.velocity = 0;
       this.grounded = false;
       this.eyeOffset = 0;
+      this.knockback = { x: 0, y: 0, z: 0 };
       this.wildlife = new Wildlife(this.store, this.options.seed, p, animals);
       this.setLoadedRegion(x, z);
       this.lastHud = 0;
@@ -640,6 +665,12 @@ export class Game {
 
   move(axis, amount) {
     if (!amount) return true;
+    // Test intermediate cells when high-speed flight and a blast coincide.
+    while (Math.abs(amount) > 0.8) {
+      const segment = 0.8 * Math.sign(amount);
+      if (!this.move(axis, segment)) return false;
+      amount -= segment;
+    }
     const p = this.player,
       from = p[axis];
     p[axis] = from + amount;
@@ -660,20 +691,22 @@ export class Game {
     const p = this.player,
       k = this.keys;
     const shift = k.has('ShiftLeft') || k.has('ShiftRight');
+    const sprint = shift && !(this.integrity < 25);
     const liquid = this.flying ? null : sampleFluid(this.store, p.x, p.y + 0.05, p.z);
     const swim = !!liquid;
     const speed = this.flying
-      ? 11
+      ? (this.options?.flightSpeed ?? FLIGHT_SPEED.default)
       : swim
         ? liquid.kind === 'lava'
           ? 1.9
           : 3.4
-        : shift
+        : sprint
           ? 7.4
           : 4.6;
     const ahead = Number(k.has('KeyW')) - Number(k.has('KeyS'));
     const strafe = Number(k.has('KeyD')) - Number(k.has('KeyA'));
-    const norm = Math.hypot(ahead, strafe) || 1;
+    const lift = this.flying ? Number(k.has('Space')) - Number(shift) : 0;
+    const norm = Math.hypot(ahead, strafe, lift) || 1;
     p.yaw += (Number(k.has('ArrowRight')) - Number(k.has('ArrowLeft'))) * dt * 1.65;
     p.pitch = clamp(
       p.pitch + (Number(k.has('ArrowUp')) - Number(k.has('ArrowDown'))) * dt * 1.4,
@@ -682,17 +715,18 @@ export class Game {
     );
     const sx = Math.sin(p.yaw),
       cz = Math.cos(p.yaw);
-    this.running = shift && !swim && !this.flying && !!(ahead || strafe);
+    this.running = sprint && !swim && !this.flying && !!(ahead || strafe);
+    const kick = this.knockback;
     const clearX = this.move(
       'x',
-      (((ahead * sx + strafe * cz) * speed) / norm + (liquid?.currentX ?? 0)) * dt,
+      (((ahead * sx + strafe * cz) * speed) / norm + (liquid?.currentX ?? 0) + (kick?.x ?? 0)) * dt,
     );
     const clearZ = this.move(
       'z',
-      (((strafe * sx - ahead * cz) * speed) / norm + (liquid?.currentZ ?? 0)) * dt,
+      (((strafe * sx - ahead * cz) * speed) / norm + (liquid?.currentZ ?? 0) + (kick?.z ?? 0)) * dt,
     );
     if (this.flying) {
-      this.move('y', (Number(k.has('Space')) - Number(shift)) * speed * dt);
+      if (!this.move('y', ((lift * speed) / norm + (kick?.y ?? 0)) * dt) && kick) kick.y = 0;
     } else {
       if (swim) {
         // Keep propulsion until the feet breach the water. At a bank, a surface
@@ -706,10 +740,34 @@ export class Game {
       } else {
         this.velocity = Math.max(this.velocity - 23 * dt, -34);
       }
-      const moved = this.move('y', (this.velocity + (liquid?.currentY ?? 0)) * dt);
-      this.grounded = !moved && this.velocity < 0;
-      if (!moved) this.velocity = 0;
+      const vertical = this.velocity + (liquid?.currentY ?? 0) + (kick?.y ?? 0);
+      const moved = this.move('y', vertical * dt);
+      this.grounded = !moved && vertical < 0;
+      if (!moved) {
+        this.velocity = 0;
+        if (kick) kick.y = 0;
+      }
     }
+    if (kick && (kick.x || kick.y || kick.z)) {
+      const decay = Math.exp(-(swim ? 4 : 1.6) * dt);
+      kick.x = clearX && Math.abs(kick.x) > 0.02 ? kick.x * decay : 0;
+      kick.z = clearZ && Math.abs(kick.z) > 0.02 ? kick.z * decay : 0;
+      kick.y = Math.abs(kick.y) > 0.02 ? kick.y * decay : 0;
+    }
+    if (this.recoveryDelay > 0) this.recoveryDelay -= dt;
+    else if (this.integrity < 100) this.integrity = Math.min(100, this.integrity + 9 * dt);
+  }
+
+  applyBlast(hit) {
+    if (!hit) return;
+    const kick = this.knockback;
+    kick.x = clamp(kick.x + hit.x, -48, 48);
+    kick.y = clamp(kick.y + hit.y, -48, 48);
+    kick.z = clamp(kick.z + hit.z, -48, 48);
+    this.integrity = Math.max(0, this.integrity - hit.damage);
+    this.recoveryDelay = 4;
+    this.grounded = false;
+    this.lastHud = 0;
   }
 
   getEye() {
@@ -732,9 +790,9 @@ export class Game {
   }
 
   writeCell(x, y, z, id) {
-    this.store.remember(x, y, z, id);
+    const relight = this.store.remember(x, y, z, id);
     this.charges.track(x, y, z, id);
-    this.renderer.invalidate(x, z);
+    this.renderer.invalidate(x, z, relight);
     this.pendingEdits.set(this.store.key(x, y, z), id);
     this.lastHud = 0;
   }
@@ -774,14 +832,24 @@ export class Game {
   removeAt({ x, y, z, id }) {
     // Remove the companion only if it still belongs to this fixture.
     for (const cell of objectCells(x, y, z, id))
-      if (inBounds(cell, this.store) && this.store.at(cell.x, cell.y, cell.z) === cell.id)
+      if (inBounds(cell, this.store) && this.store.at(cell.x, cell.y, cell.z) === cell.id) {
         this.editCell(cell.x, cell.y, cell.z, BLOCK.AIR);
+        if (supportsAttachment(cell.id))
+          for (const attached of attachedCells(this.store, cell.x, cell.y, cell.z))
+            this.editCell(attached.x, attached.y, attached.z, BLOCK.AIR);
+      }
   }
 
   canPlace(cell) {
     if (!inBounds(cell, this.store)) return false;
     const previous = this.store.at(cell.x, cell.y, cell.z);
     if (previous !== BLOCK.AIR && !fluidInfo(previous)) return false;
+    const material = MATERIALS[cell.id];
+    if (material.support) {
+      const [dx, dy, dz] = material.support;
+      if (!supportsAttachment(this.store.at(cell.x + dx, cell.y + dy, cell.z + dz))) return false;
+      if (material.light && fluidInfo(previous)) return false;
+    }
     const p = this.player,
       { x, y, z } = cell;
     return !(
@@ -819,8 +887,8 @@ export class Game {
         if (this.wildlife.spawn(tool.species, cell, this.player)) this.save();
         return false;
       }
-      const cells = placementCells(cell.x, cell.y, cell.z, tool.id, this.player.yaw);
-      if (!cells.every((part) => this.canPlace(part))) return false;
+      const cells = placementCells(cell.x, cell.y, cell.z, tool.id, this.player.yaw, target);
+      if (!cells.length || !cells.every((part) => this.canPlace(part))) return false;
       for (const part of cells) this.editCell(part.x, part.y, part.z, part.id);
     }
     this.flushEdits();
@@ -887,7 +955,7 @@ export class Game {
         grounded: this.grounded,
         velocity: this.velocity,
         running: this.running,
-        sunlight: lighting.sunlight,
+        sunlight: lighting.sunlight[1] < 0 ? lighting.sunlight.map((v) => -v) : lighting.sunlight,
       },
     );
     const underCrosshair = this.wildlife.pick(eyes, view, target?.distance);
@@ -899,6 +967,14 @@ export class Game {
       submerged,
       actors,
       lighting,
+      // Aim from the unanimated head in both views. Camera easing, shoulder
+      // collision, and the character's arm/leg poses never steer the beam.
+      this.flashlight
+        ? {
+            eye: [this.player.x, this.player.y + EYE, this.player.z],
+            forward: viewBasis(this.player.yaw, this.player.pitch).forward,
+          }
+        : null,
     );
     if (now - this.lastHud > 120) {
       const { x, y, z, yaw } = this.player;
@@ -918,9 +994,11 @@ export class Game {
               : null,
         slot: this.slot,
         fps: this.fps,
+        integrity: Math.floor(this.integrity),
         biome: this.terrain.getColumn(x, z).biome,
         flying: this.flying,
         thirdPerson: this.thirdPerson,
+        flashlight: this.flashlight,
       });
       this.lastHud = now;
     }
