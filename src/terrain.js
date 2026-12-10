@@ -1,11 +1,16 @@
 import { FLUID_BLOCKS, FLUID_MATERIALS } from './fluid-catalog.js';
 import { WORKSHOP_BLOCKS, WORKSHOP_MATERIALS } from './workshop-catalog.js';
+import { CoordinateFrame, floorDiv, LEGACY_HEIGHT, LEGACY_SIZE } from './world-coordinates.js';
+export { WORLD_EXTENT } from './world-coordinates.js';
 
 // All positions are in metres. A chunk is a full-height, 16 m square column.
-export const WORLD_SIZE = 4096;
-export const WORLD_HEIGHT = 256;
+// The numeric size is kept for callers generating first-generation saves.
+export const WORLD_SIZE = LEGACY_SIZE;
+export const WORLD_HEIGHT = 2048;
 export const CHUNK_SIZE = 16;
 export const SEA_LEVEL = 64;
+export const MIN_SEA_LEVEL = 8;
+export const MAX_SEA_LEVEL = 1760;
 
 // IDs are stored in world edits and hotbars. Append new materials to preserve saves.
 export const BLOCK = Object.freeze({
@@ -89,12 +94,12 @@ export function isEquippable(id) {
   return Number.isInteger(id) && id > BLOCK.AIR && !!MATERIALS[id] && !MATERIALS[id].hidden;
 }
 
-const CENTER = WORLD_SIZE / 2;
 const CHUNK_AREA = CHUNK_SIZE * CHUNK_SIZE;
 const TREE_GRID = 7;
 const CANOPY_RADIUS = 3;
-const EMPTY_CHUNK = new Uint8Array(CHUNK_AREA * WORLD_HEIGHT);
-EMPTY_CHUNK.maxY = -1;
+const EMPTY_CHUNK = Object.freeze({ get: () => BLOCK.AIR, minY: 0, maxY: -1, bands: [] });
+const EMPTY_LEGACY_CHUNK = new Uint8Array(CHUNK_AREA * LEGACY_HEIGHT);
+EMPTY_LEGACY_CHUNK.maxY = -1;
 
 // A 32-bit integer mixer keeps neighbouring cells decorrelated, including at x or z = 0.
 function hash(seed, x, z) {
@@ -135,13 +140,77 @@ function noise(seed, x, z, scale) {
   return lerp(a, b, tz);
 }
 
-function inWorld(x, z) {
-  return x >= 0 && z >= 0 && x < WORLD_SIZE && z < WORLD_SIZE;
+// Each noise lattice splits its origin into a large integer tile and a small
+// remainder. The hot path hashes local numbers; crossing a tile mixes in the
+// exact high digits. Both sides of a rebase evaluate the same lattice corners.
+function noiseGrid(frame, scale) {
+  const tile = 1048576;
+  const axis = (origin) => {
+    const cell = floorDiv(origin, BigInt(scale));
+    const high = floorDiv(cell, BigInt(tile));
+    return {
+      high,
+      low: Number(cell - high * BigInt(tile)),
+      rem: Number(origin - cell * BigInt(scale)),
+    };
+  };
+  const gx = axis(frame.x),
+    gz = axis(frame.z);
+  const salts = new Map();
+  let lastTX, lastTZ, lastSalt;
+  function lattice(seed, ix, iz) {
+    ix += gx.low;
+    iz += gz.low;
+    const tx = Math.floor(ix / tile),
+      tz = Math.floor(iz / tile);
+    if (tx !== lastTX || tz !== lastTZ) {
+      const index = tx + ',' + tz;
+      lastSalt = salts.get(index);
+      if (lastSalt === undefined) {
+        lastSalt = seedNumber(gx.high + BigInt(tx) + '/' + (gz.high + BigInt(tz)));
+        if (salts.size >= 32) salts.clear();
+        salts.set(index, lastSalt);
+      }
+      lastTX = tx;
+      lastTZ = tz;
+    }
+    return hash(seed ^ lastSalt, ix - tx * tile, iz - tz * tile);
+  }
+  // Consecutive voxel columns usually interpolate the same four lattice values.
+  let lastSeed, lastX, lastZ, northwest, northeast, southwest, southeast;
+  function sample(seed, x, z) {
+    const px = x + gx.rem,
+      pz = z + gz.rem;
+    const ix = Math.floor(px / scale),
+      iz = Math.floor(pz / scale);
+    const tx = smooth((px - ix * scale) / scale),
+      tz = smooth((pz - iz * scale) / scale);
+    if (ix !== lastX || iz !== lastZ || seed !== lastSeed) {
+      northwest = unit(lattice(seed, ix, iz));
+      northeast = unit(lattice(seed, ix + 1, iz));
+      southwest = unit(lattice(seed, ix, iz + 1));
+      southeast = unit(lattice(seed, ix + 1, iz + 1));
+      lastX = ix;
+      lastZ = iz;
+      lastSeed = seed;
+    }
+    return lerp(lerp(northwest, northeast, tx), lerp(southwest, southeast, tx), tz);
+  }
+  return { lattice, sample, shiftX: gx.rem, shiftZ: gz.rem };
 }
 
 // The chunk generator stamps every overlapping tree from its unique grid anchor.
 // No generation state or neighbouring chunk needs to exist first.
-export function createTerrain(seed, preset = 'highlands') {
+export function createTerrain(seed, preset = 'highlands', options = {}) {
+  const vast = options.format === 2;
+  const frame = new CoordinateFrame(vast, options.origin);
+  const heightLimit = vast ? WORLD_HEIGHT : LEGACY_HEIGHT;
+  const survey = vast ? options.survey : null;
+  const proceduralLevel =
+    vast && Number.isInteger(options.seaLevel)
+      ? clamp(options.seaLevel, MIN_SEA_LEVEL, MAX_SEA_LEVEL)
+      : SEA_LEVEL;
+  const level = survey?.seaLevel ?? proceduralLevel;
   const key = seedNumber(seed);
   const mesa = preset === 'mesa';
   const alpine = preset === 'alpine';
@@ -150,28 +219,83 @@ export function createTerrain(seed, preset = 'highlands') {
     sin = Math.sin(angle);
   const phase = unit(hash(key, 5, 17)) * Math.PI * 2;
   const chunks = new Map();
-  let savedSpawn;
-
+  const grids = new Map();
+  let savedSpawn, center, treeGrid, meterGrid, riverX;
+  function prepareFrame() {
+    chunks.clear();
+    grids.clear();
+    savedSpawn = null;
+    center = frame.toLocal(vast ? 0 : LEGACY_SIZE / 2, vast ? 0 : LEGACY_SIZE / 2);
+    if (vast) {
+      for (const scale of [1, 7, 17, 58, 69, 78, 136, 917, 4319])
+        grids.set(scale, noiseGrid(frame, scale));
+      treeGrid = grids.get(TREE_GRID);
+      meterGrid = grids.get(1);
+      riverX = Number(frame.x % 2400n);
+    } else {
+      const ox = Number(frame.x),
+        oz = Number(frame.z);
+      treeGrid = {
+        shiftX: ox % TREE_GRID,
+        shiftZ: oz % TREE_GRID,
+        lattice: (seed, x, z) =>
+          hash(seed, x + Math.floor(ox / TREE_GRID), z + Math.floor(oz / TREE_GRID)),
+      };
+      meterGrid = { lattice: (seed, x, z) => hash(seed, x + ox, z + oz) };
+    }
+  }
+  prepareFrame();
+  function terrainNoise(seed, x, z, scale) {
+    return vast ? grids.get(scale).sample(seed, x, z) : noise(seed, x, z, scale);
+  }
   function riverOffset(downstream) {
     const firstBend = Math.sin(downstream / 103 + phase) - Math.sin(phase);
     const nextBend = Math.sin(downstream / 39 - phase) + Math.sin(phase);
     return 31 * firstBend + 9 * nextBend;
   }
 
+  const homeBend = vast ? noiseGrid({ x: 0n, z: 0n }, 917).sample(key + 21, 0, 0) : 0;
+
   function getColumn(x, z) {
     x = Math.floor(x);
     z = Math.floor(z);
-    if (!inWorld(x, z)) return { height: -1, surface: BLOCK.AIR, biome: 'Boundary' };
-    const dx = x - CENTER,
-      dz = z - CENTER;
-    const along = -dx * sin + dz * cos;
-    const cross = dx * cos + dz * sin;
-    const channel = Math.abs(cross - riverOffset(along));
-    const land = noise(key, x, z, 136);
-    const ridge = noise(key + 1, x, z, 58);
-    const detail = noise(key + 2, x, z, 17) - 0.5;
-    const climate = noise(key + 3, x, z, 78);
-    const width = (mesa ? 3 : 6) + 7 * noise(key + 4, x, z, 69);
+    if (!frame.contains(x, z))
+      return { height: -1, surface: BLOCK.AIR, biome: 'Boundary', waterLevel: -1 };
+    // Convert to survey metres only inside its bounded neighbourhood.
+    let edge = null,
+      edgeDistance = 0;
+    if (survey && center) {
+      const tx = x - center.x,
+        tz = z - center.z;
+      const { minX, maxX, minZ, maxZ } = survey.bounds;
+      const ex = clamp(tx, minX, maxX),
+        ez = clamp(tz, minZ, maxZ);
+      edgeDistance = Math.hypot(tx - ex, tz - ez);
+      if (edgeDistance === 0) return survey.sample(tx, tz);
+      if (edgeDistance < 1024) edge = survey.sample(ex, ez);
+    }
+    let channel;
+    if (vast) {
+      // A valley meanders through aperiodic ridges. Wrapping this term before
+      // taking its sine keeps adjacent metres distinct at the edge of the map.
+      const bends = terrainNoise(key + 21, x, z, 917) - homeBend;
+      const phaseX = (((x + riverX) % 2400) + 2400) % 2400;
+      const fraction = phaseX / 2400 + 0.34 * bends;
+      channel = Math.abs((Math.sin(Math.PI * fraction) * 2400) / Math.PI);
+    } else {
+      const dx = x - center.x,
+        dz = z - center.z;
+      const along = -dx * sin + dz * cos;
+      channel = Math.abs(dx * cos + dz * sin - riverOffset(along));
+      // Legacy interpolation and hashes use original map coordinates.
+      x += Number(frame.x);
+      z += Number(frame.z);
+    }
+    const land = terrainNoise(key, x, z, 136);
+    const ridge = terrainNoise(key + 1, x, z, 58);
+    const detail = terrainNoise(key + 2, x, z, 17) - 0.5;
+    const climate = terrainNoise(key + 3, x, z, 78);
+    const width = (mesa ? 3 : 6) + 7 * terrainNoise(key + 4, x, z, 69);
     const banks = smooth(clamp((channel - width * 0.45) / (width + 30), 0, 1));
     let upland;
     if (mesa) {
@@ -185,6 +309,10 @@ export function createTerrain(seed, preset = 'highlands') {
       upland = 4 + (alpine ? 83 : 47) * mountains + (alpine ? 30 : 18) * ridge + 7 * detail;
     }
 
+    if (vast) {
+      const massif = Math.max(0, terrainNoise(key + 22, x, z, 4319) * 1.7 - 0.72);
+      upland += Math.pow(massif, 2) * (alpine ? 1450 : mesa ? 350 : 700);
+    }
     // A sloping bed and a smooth floodplain make both shallow banks and deep water.
     const bed = -4.5 + 2.2 * detail + Math.min(channel / width, 1) * 2.2;
     let relief = lerp(bed, upland, banks);
@@ -194,105 +322,138 @@ export function createTerrain(seed, preset = 'highlands') {
       const bankRise = (channel - width) * (0.3 + 0.3 * ridge) + detail * 3;
       relief = Math.min(relief, Math.max(bed, bankRise));
     }
-    const height = clamp(Math.floor(SEA_LEVEL + relief), 2, WORLD_HEIGHT - 20);
+    let waterLevel = level;
+    if (edge) {
+      const t = smooth(edgeDistance / 1024);
+      relief = lerp(edge.height - level, relief, t);
+      // Some mapped lakes cross the survey edge hundreds of metres below Tahoe.
+      // Blend their water surfaces along with their beds. Dry valleys start with
+      // the local water table below ground, clear of the shoreline material band.
+      const edgeWater = edge.waterLevel >= 0 ? edge.waterLevel : Math.min(level, edge.height - 2);
+      waterLevel = Math.round(lerp(edgeWater, level, t));
+    }
+    const height = clamp(Math.floor(level + relief), 2, heightLimit - 20);
     let surface = BLOCK.GRASS;
     let biome = climate < 0.4 ? 'Meadow' : 'Forest';
-    if (height <= SEA_LEVEL + 1) {
+    if (height <= waterLevel + 1) {
       surface = climate > 0.61 ? BLOCK.GRAVEL : BLOCK.SAND;
-      biome = height < SEA_LEVEL ? 'Water' : 'Shore';
+      biome = height < waterLevel ? 'Water' : 'Shore';
     } else if (mesa) {
-      surface =
-        height < SEA_LEVEL + 8 ? BLOCK.SAND : height % 9 < 3 ? BLOCK.OCHRE : BLOCK.TERRACOTTA;
+      surface = height < level + 8 ? BLOCK.SAND : height % 9 < 3 ? BLOCK.OCHRE : BLOCK.TERRACOTTA;
       biome = 'Mesa';
-    } else if (alpine && height > SEA_LEVEL + 7 + climate * 18) {
+    } else if (alpine && height > level + 7 + climate * 18) {
       surface = BLOCK.SNOW;
       biome = 'Summit';
-    } else if (height > SEA_LEVEL + (alpine ? 45 : 16) && ridge + detail * 0.65 > 0.66) {
+    } else if (height > level + (alpine ? 45 : 16) && ridge + detail * 0.65 > 0.66) {
       surface = BLOCK.STONE;
       biome = 'Outcrop';
     }
-    return { height, surface, biome };
+    return { height, surface, biome, waterLevel };
   }
 
   function treeAt(cellX, cellZ) {
-    const roll = hash(key + 7, cellX, cellZ);
-    const x = cellX * TREE_GRID + 1 + ((roll >>> 5) % 5);
-    const z = cellZ * TREE_GRID + 1 + ((roll >>> 12) % 5);
+    const roll = treeGrid.lattice(key + 7, cellX, cellZ);
+    const x = cellX * TREE_GRID - treeGrid.shiftX + 1 + ((roll >>> 5) % 5);
+    const z = cellZ * TREE_GRID - treeGrid.shiftZ + 1 + ((roll >>> 12) % 5);
     const ground = getColumn(x, z);
-    const snowForest = alpine && ground.surface === BLOCK.SNOW && ground.height < SEA_LEVEL + 45;
+    const snowForest = alpine && ground.surface === BLOCK.SNOW && ground.height < level + 45;
     if (ground.surface !== BLOCK.GRASS && !snowForest) return null;
     const density = ground.biome === 'Forest' || snowForest ? 0.64 : 0.13;
-    if (unit(hash(key + 8, cellX, cellZ)) > density) return null;
+    if (unit(treeGrid.lattice(key + 8, cellX, cellZ)) > density) return null;
     return {
       x,
       z,
       y: ground.height + 1,
       tall: 5 + ((roll >>> 24) % 4),
-      pine: alpine || (roll & 3) !== 0,
+      pine: !!survey || alpine || (roll & 3) !== 0,
     };
   }
 
   function generateChunk(cx, cz) {
     const x0 = cx * CHUNK_SIZE,
       z0 = cz * CHUNK_SIZE;
-    const data = new Uint8Array(CHUNK_AREA * WORLD_HEIGHT);
-    let maxY = SEA_LEVEL;
+    // A column's deep rock, soil and water are intervals. Only trees and plants
+    // need individual voxels. Memory per chunk is independent of its altitude.
+    const heights = new Uint16Array(CHUNK_AREA);
+    const surfaces = new Uint8Array(CHUNK_AREA);
+    const soil = new Uint8Array(CHUNK_AREA);
+    const water = new Int16Array(CHUNK_AREA);
+    const decor = new Map();
+    let minGround = heightLimit,
+      maxGround = 0,
+      minWater = heightLimit,
+      maxWater = -1;
     for (let z = 0; z < CHUNK_SIZE; z++) {
       for (let x = 0; x < CHUNK_SIZE; x++) {
         const wx = x0 + x,
           wz = z0 + z;
         const index = z * CHUNK_SIZE + x;
-        const { height, surface } = getColumn(wx, wz);
-        const subsoil = surface === BLOCK.SAND || surface === BLOCK.GRAVEL ? surface : BLOCK.DIRT;
-        const bedrockTop = Math.max(0, height - 3 - (hash(key + 6, wx, wz) & 1));
-        let y = 0;
-        const stoneTop = mesa ? Math.min(bedrockTop, SEA_LEVEL - 7) : bedrockTop;
-        for (; y <= stoneTop; y++) data[y * CHUNK_AREA + index] = BLOCK.STONE;
-        for (; y <= bedrockTop; y++)
-          data[y * CHUNK_AREA + index] = y % 9 < 3 ? BLOCK.OCHRE : BLOCK.TERRACOTTA;
-        const clay = surface === BLOCK.OCHRE || surface === BLOCK.TERRACOTTA;
-        for (; y < height; y++) {
-          data[y * CHUNK_AREA + index] = clay
-            ? y % 9 < 3
-              ? BLOCK.OCHRE
-              : BLOCK.TERRACOTTA
-            : surface === BLOCK.STONE
-              ? BLOCK.STONE
-              : subsoil;
+        const { height, surface, waterLevel } = getColumn(wx, wz);
+        heights[index] = height;
+        surfaces[index] = surface;
+        soil[index] = 3 + (meterGrid.lattice(key + 6, wx, wz) & 1);
+        water[index] = waterLevel;
+        minGround = Math.min(minGround, height);
+        maxGround = Math.max(maxGround, height);
+        if (waterLevel > height) {
+          minWater = Math.min(minWater, waterLevel);
+          maxWater = Math.max(maxWater, waterLevel);
         }
-        data[height * CHUNK_AREA + index] = surface;
-        for (y = height + 1; y <= SEA_LEVEL; y++) data[y * CHUNK_AREA + index] = BLOCK.WATER;
-        const plant = hash(key + 9, wx, wz) % 192;
+        const plant = meterGrid.lattice(key + 9, wx, wz) % 192;
         if (surface === BLOCK.GRASS && plant < 12) {
-          data[(height + 1) * CHUNK_AREA + index] = plant < 2 ? BLOCK.FLOWER : BLOCK.FERN;
-          maxY = Math.max(maxY, height + 1);
-        } else if (mesa && height > SEA_LEVEL + 1 && plant < 3) {
-          data[(height + 1) * CHUNK_AREA + index] = BLOCK.SCRUB;
-          maxY = Math.max(maxY, height + 1);
+          decor.set((height + 1) * CHUNK_AREA + index, plant < 2 ? BLOCK.FLOWER : BLOCK.FERN);
+          maxGround = Math.max(maxGround, height + 1);
+        } else if (mesa && height > level + 1 && plant < 3) {
+          decor.set((height + 1) * CHUNK_AREA + index, BLOCK.SCRUB);
+          maxGround = Math.max(maxGround, height + 1);
         }
-        maxY = Math.max(maxY, height);
       }
+    }
+    function get(index) {
+      const column = index & 255;
+      const y = Math.floor(index / CHUNK_AREA);
+      const height = heights[column],
+        surface = surfaces[column];
+      if (y < 0) return BLOCK.AIR;
+      if (y === height) return surface;
+      if (y > height) return y <= water[column] ? BLOCK.WATER : (decor.get(index) ?? BLOCK.AIR);
+      const bedrockTop = Math.max(0, height - soil[column]);
+      if (y <= bedrockTop && (!mesa || y <= level - 7)) return BLOCK.STONE;
+      if (mesa && (y <= bedrockTop || surface === BLOCK.OCHRE || surface === BLOCK.TERRACOTTA))
+        return y % 9 < 3 ? BLOCK.OCHRE : BLOCK.TERRACOTTA;
+      if (
+        surface === BLOCK.SAND ||
+        surface === BLOCK.GRAVEL ||
+        surface === BLOCK.STONE ||
+        surface === BLOCK.GRANITE ||
+        surface === BLOCK.SLATE
+      )
+        return surface;
+      return BLOCK.DIRT;
     }
 
     function stamp(x, y, z, id) {
       const lx = x - x0,
         lz = z - z0;
-      if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE) return;
+      if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE || y >= heightLimit) return;
       const offset = y * CHUNK_AREA + lz * CHUNK_SIZE + lx;
+      const previous = get(offset);
       if (
-        data[offset] === BLOCK.AIR ||
-        MATERIALS[data[offset]].object ||
-        (data[offset] === BLOCK.LEAVES && id === BLOCK.WOOD)
+        previous === BLOCK.AIR ||
+        MATERIALS[previous].object ||
+        (previous === BLOCK.LEAVES && id === BLOCK.WOOD)
       ) {
-        data[offset] = id;
-        maxY = Math.max(maxY, y);
+        decor.set(offset, id);
+        maxGround = Math.max(maxGround, y);
       }
     }
 
-    const minX = Math.floor((x0 - CANOPY_RADIUS) / TREE_GRID);
-    const maxX = Math.floor((x0 + CHUNK_SIZE - 1 + CANOPY_RADIUS) / TREE_GRID);
-    const minZ = Math.floor((z0 - CANOPY_RADIUS) / TREE_GRID);
-    const maxZ = Math.floor((z0 + CHUNK_SIZE - 1 + CANOPY_RADIUS) / TREE_GRID);
+    const treeX = x0 + treeGrid.shiftX,
+      treeZ = z0 + treeGrid.shiftZ;
+    const minX = Math.floor((treeX - CANOPY_RADIUS) / TREE_GRID);
+    const maxX = Math.floor((treeX + CHUNK_SIZE - 1 + CANOPY_RADIUS) / TREE_GRID);
+    const minZ = Math.floor((treeZ - CANOPY_RADIUS) / TREE_GRID);
+    const maxZ = Math.floor((treeZ + CHUNK_SIZE - 1 + CANOPY_RADIUS) / TREE_GRID);
     for (let gridZ = minZ; gridZ <= maxZ; gridZ++) {
       for (let gridX = minX; gridX <= maxX; gridX++) {
         const tree = treeAt(gridX, gridZ);
@@ -312,7 +473,17 @@ export function createTerrain(seed, preset = 'highlands') {
         for (let ty = y; ty < top; ty++) stamp(x, ty, z, BLOCK.WOOD);
       }
     }
+    const bands = [[minGround, maxGround]];
+    if (minWater <= maxWater) bands.push([minWater, maxWater]);
+    const maxY = Math.max(maxGround, maxWater);
+    if (vast) return { get, bands, minY: minGround, maxY };
+
+    // The v0.3 meshing and test APIs also allow direct indexed byte access.
+    const data = new Uint8Array(LEGACY_HEIGHT * CHUNK_AREA);
+    for (let i = 0; i < (maxY + 1) * CHUNK_AREA; i++) data[i] = get(i);
     data.maxY = maxY;
+    data.minY = minGround;
+    data.bands = bands;
     return data;
   }
 
@@ -320,10 +491,10 @@ export function createTerrain(seed, preset = 'highlands') {
     if (
       !Number.isInteger(cx) ||
       !Number.isInteger(cz) ||
-      !inWorld(cx * CHUNK_SIZE, cz * CHUNK_SIZE)
+      !frame.contains(cx * CHUNK_SIZE, cz * CHUNK_SIZE)
     )
-      return EMPTY_CHUNK;
-    const id = cz * (WORLD_SIZE / CHUNK_SIZE) + cx;
+      return vast ? EMPTY_CHUNK : EMPTY_LEGACY_CHUNK;
+    const id = cx + ',' + cz;
     let chunk = chunks.get(id);
     if (!chunk) {
       chunk = generateChunk(cx, cz);
@@ -337,27 +508,46 @@ export function createTerrain(seed, preset = 'highlands') {
     x = Math.floor(x);
     y = Math.floor(y);
     z = Math.floor(z);
-    if (!inWorld(x, z) || y < 0 || y >= WORLD_HEIGHT) return BLOCK.AIR;
-    const data = getChunk(x >> 4, z >> 4);
-    return data[y * CHUNK_AREA + (z & 15) * CHUNK_SIZE + (x & 15)];
+    if (!frame.contains(x, z) || y < 0 || y >= heightLimit) return BLOCK.AIR;
+    const data = getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
+    const index = y * CHUNK_AREA + (z & 15) * CHUNK_SIZE + (x & 15);
+    return vast ? data.get(index) : data[index];
   }
 
   function getSpawn() {
     if (savedSpawn) return { ...savedSpawn };
-    // Search from the sunlit riverbank outwards. Test nearby feet/head voxels
-    // so a neighbouring canopy cannot trap the player on arrival.
+    let anchor = center;
+    if (survey) {
+      anchor = frame.toLocal(survey.spawn.x, survey.spawn.z);
+      if (anchor && frame.contains(anchor.x, anchor.z) && Math.hypot(anchor.x, anchor.z) < 100000) {
+        const { x, z } = anchor;
+        const { height, waterLevel } = getColumn(x, z);
+        let y = Math.max(height + 1, waterLevel + 1);
+        while (MATERIALS[getBlock(x, y, z)].solid || MATERIALS[getBlock(x, y + 1, z)].solid) y++;
+        savedSpawn = {
+          x: x + 0.5,
+          y,
+          z: z + 0.5,
+          lookX: survey.spawn.lookX,
+          lookZ: survey.spawn.lookZ,
+        };
+        return { ...savedSpawn };
+      }
+    }
+    if (!anchor || Math.hypot(anchor.x, anchor.z) > 100000) anchor = { x: 0, z: 0 };
+    // Search from the riverbank outwards. Check for canopies at eye level.
     for (let reach = 0; reach <= 600; reach += 6) {
       for (let i = 0; i < 24; i++) {
         const a = angle + (i * Math.PI) / 12;
-        const x = Math.floor(CENTER + (30 + reach) * Math.cos(a));
-        const z = Math.floor(CENTER + (30 + reach) * Math.sin(a));
-        const { height, surface } = getColumn(x, z);
-        if (height < SEA_LEVEL || surface === BLOCK.STONE) continue;
+        const x = Math.floor(anchor.x + (30 + reach) * Math.cos(a));
+        const z = Math.floor(anchor.z + (30 + reach) * Math.sin(a));
+        const { height, surface, waterLevel } = getColumn(x, z);
+        if (height < 0 || height < waterLevel || surface === BLOCK.STONE) continue;
         const y = height + 1;
         if ([0, 1, 2].some((dy) => MATERIALS[getBlock(x, y + dy, z)].solid)) continue;
-        const lookLength = Math.hypot(CENTER - x, CENTER - z);
-        const lookX = (CENTER - x) / lookLength,
-          lookZ = (CENTER - z) / lookLength;
+        const lookLength = Math.hypot(anchor.x - x, anchor.z - z);
+        const lookX = (anchor.x - x) / lookLength,
+          lookZ = (anchor.z - z) / lookLength;
         const obscured = [1, 2, 3, 4, 5, 6].some(
           (distance) =>
             MATERIALS[getBlock(x + 0.5 + lookX * distance, y + 1.5, z + 0.5 + lookZ * distance)]
@@ -368,19 +558,45 @@ export function createTerrain(seed, preset = 'highlands') {
         return { ...savedSpawn };
       }
     }
-    // For an unusually long submerged stretch, search the wider map.
-    for (let z = 16; z < WORLD_SIZE; z += 29) {
-      for (let x = 16; x < WORLD_SIZE; x += 29) {
-        const { height } = getColumn(x, z);
-        if (height < SEA_LEVEL) continue;
-        const y = height + 1;
-        if (MATERIALS[getBlock(x, y, z)].solid || MATERIALS[getBlock(x, y + 1, z)].solid) continue;
-        savedSpawn = { x: x + 0.5, y, z: z + 0.5, lookX: -cos, lookZ: -sin };
-        return { ...savedSpawn };
+    if (!vast) {
+      // Preserve the original fallback for a classic seed with an unusually wide river.
+      for (let gz = 16; gz < LEGACY_SIZE; gz += 29) {
+        for (let gx = 16; gx < LEGACY_SIZE; gx += 29) {
+          const x = gx - Number(frame.x),
+            z = gz - Number(frame.z);
+          const { height } = getColumn(x, z);
+          if (height < level) continue;
+          const y = height + 1;
+          if (MATERIALS[getBlock(x, y, z)].solid || MATERIALS[getBlock(x, y + 1, z)].solid)
+            continue;
+          savedSpawn = { x: x + 0.5, y, z: z + 0.5, lookX: -cos, lookZ: -sin };
+          return { ...savedSpawn };
+        }
       }
     }
-    throw new Error('Could not locate a land spawn for this seed.');
+    // Bound the fallback cost even when restoring in the middle of a deep lake.
+    const x = anchor.x,
+      z = anchor.z;
+    const column = getColumn(x, z);
+    let y = Math.max(column.height, column.waterLevel) + 1;
+    while (MATERIALS[getBlock(x, y, z)].solid || MATERIALS[getBlock(x, y + 1, z)].solid) y++;
+    savedSpawn = { x: x + 0.5, y, z: z + 0.5, lookX: -cos, lookZ: -sin };
+    return { ...savedSpawn };
   }
 
-  return { getBlock, getChunk, getColumn, getSpawn };
+  return {
+    getBlock,
+    getChunk,
+    getColumn,
+    getSpawn,
+    frame,
+    preset,
+    height: heightLimit,
+    seaLevel: level,
+    inBounds: (x, y, z) => y >= 0 && y < heightLimit && frame.contains(x, z),
+    setOrigin(origin) {
+      frame.setOrigin(origin);
+      prepareFrame();
+    },
+  };
 }

@@ -1,12 +1,12 @@
 # Voxelia
 
-A single-player voxel sandbox for the desktop browser. Explore river valleys, climb snowy ridgelines, and build in worlds made of one-metre cubes. Each world spans **4,096 × 256 × 4,096 metres** along X, Y, and Z.
+A single-player voxel sandbox for the desktop browser. Explore river valleys, climb snowy ridgelines, and build with one-metre cubes. New worlds span **10²⁰ × 2,048 × 10²⁰ metres** along X, Y and Z. The Lake Tahoe Basin starter recreates a surveyed landscape at that same metre scale.
 
-![Voxelia's industrial world launcher with an isometric study of Alder Reach](docs/images/world-launcher.webp)
+![View across Emerald Bay and Fannette Island from the playable Tahoe world](docs/images/tahoe-basin.webp)
 
 ## Play on Linux
 
-Download the Linux archive for your computer. Choose **amd64** for x86-64 Intel or AMD PCs, or **arm64** for 64-bit ARM. The executable includes all game files and opens your desktop browser. [Voxelia v0.3.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.3.0)
+The latest stable Linux release is v0.3.0. To try the expanded worlds and Lake Tahoe preview, run this branch from source or build its Linux archives using the instructions below. For the stable release, choose **amd64** for x86-64 Intel or AMD PCs, or **arm64** for 64-bit ARM. The executable includes all game files and opens your desktop browser. [Voxelia v0.3.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.3.0)
 
 For an x86-64 PC, run these commands in your download directory.
 
@@ -26,7 +26,13 @@ With Node.js 18 or newer installed, run this command from the project directory.
 npm start
 ```
 
-Open [Voxelia on your computer](http://127.0.0.1:4173). Choose **Alder Reach**, **Ember Mesa**, or **Frostline** and click **Launch world**. To generate another world, choose **Create world**, enter a name, and pick a terrain preset. Reusing a seed and preset reproduces the same landscape.
+Open [Voxelia on your computer](http://127.0.0.1:4173). Select **Lake Tahoe Basin → Launch world** to explore the survey. For a procedural landscape, choose **Create world**, enter a name, and pick a preset. The shoreline defaults to 64 metres above the floor. Raise it for deeper underground builds. The seed, preset and sea level reproduce the same landscape. The three classic starters and previously saved worlds retain their original 4,096 × 256 × 4,096 geography.
+
+### Explore Lake Tahoe
+
+Press **M** to open the world atlas, select a landmark on the relief map, and choose **Travel here**. Start at the overlook above Emerald Bay, walk the shore at Sand Harbor, or visit Freel Peak to look back across the basin. The same panel accepts exact signed X and Z coordinates for travel anywhere in an expanded world.
+
+The mapped area is roughly 49 × 78 km, including the entire Lake Tahoe watershed and the Upper Truckee headwaters. A 32 m regional elevation grid, 4 m airborne lidar inset around Emerald Bay, and multibeam sonar supply the shape of the basin. The deepest modeled water column is 499 m. Voxel trees and surface materials are generated. Beyond the survey, the terrain transitions into the seeded world. The height grids ship with the game and load when you enter a Tahoe world. [Data sources, coverage and accuracy](docs/tahoe-survey.md)
 
 The game uses WebGL and a keyboard and mouse. The server listens on the loopback interface. All game code, fonts, and artwork ship in the repository, so the game also runs offline. Starting the game requires no package installation.
 
@@ -50,6 +56,7 @@ Cats pause to look around, dogs wag their tails, and sheep dip their heads to gr
 | Prime the TNT under the crosshair | R |
 | Select a hotbar slot | 1–9 or mouse wheel |
 | Open the material palette | E |
+| Open the world atlas in an expanded world | M |
 | Switch between first and third person | V |
 | Pause and release the mouse | Esc |
 
@@ -85,9 +92,11 @@ Voxelia saves block edits, liquids, placed and dismissed animals, the world cloc
 
 The brief asked an AI engineering team to take a high-level game idea from an empty directory to a playable local release. It specified the world dimensions, natural materials, trees, building, and an industrial interface. The team chose the architecture, art direction, controls, and implementation. Terrain generation, first-person gameplay, and launcher artwork were developed in parallel and tested together.
 
-A fully populated world has 4,294,967,296 block positions. The generator rebuilds nearby 16 × 16 columns of terrain on demand from the seed. The renderer meshes exposed faces and uses lower-detail landforms for the distant horizon. Trees grow from reproducible anchors so their canopies agree across chunk boundaries. Ferns, wildflowers, and dry brush occupy individual cells and let the player walk through them.
+The expanded world addresses every horizontal metre from −50,000,000,000,000,000,000 through +49,999,999,999,999,999,999. Exact integer addresses identify blocks and edits. Movement, collision and graphics run in a small moving coordinate frame. Each nearby 16 × 16 chunk describes deep rock, soil and water as intervals and stores vegetation separately. The mesher visits surface bands and edited cells, including underground construction. Distant mountains use a coarser height mesh.
 
-The launcher’s illustrations are seeded biome studies. In play, the WebGL renderer draws the world itself, including player edits. IndexedDB stores those edits alongside the world catalog and player positions.
+The launcher shows a shaded relief map of the actual Tahoe data and seeded illustrations for procedural presets. IndexedDB stores edits under absolute cell addresses. Expanded worlds read a three-by-three neighbourhood of 512-metre save regions as you travel, so distant buildings stay on disk. Manually placed and dismissed animals share a per-world player record whose size grows with the collection.
+
+To measure procedural generation on your computer, run `node --expose-gc scripts/bench-terrain.mjs`. On the development machine, generating an 81-chunk square used 124,416 bytes of typed arrays both at spawn and near the world edge, plus about 420–575 KiB of JavaScript heap. The benchmark excludes meshes, the browser, and GPU memory. The two Tahoe elevation grids together add about 13 MiB when decoded.
 
 ## Development
 
@@ -112,6 +121,8 @@ npm test
 | Area | Source |
 | --- | --- |
 | Seeded terrain and stable save-file material IDs | [terrain.js](src/terrain.js) |
+| Exact addresses and regional save keys | [world-coordinates.js](src/world-coordinates.js), [edit-regions.js](src/edit-regions.js) |
+| Tahoe survey, reconstruction and landmarks | [tahoe-terrain.js](src/tahoe-terrain.js), [build-tahoe.py](scripts/build-tahoe.py), [world-atlas.js](src/world-atlas.js) |
 | Material selection and surface patterns | [material-picker.js](src/material-picker.js), [material-patterns.js](src/material-patterns.js) |
 | Movement, block editing and camera collision | [game.js](src/game.js), [camera.js](src/camera.js) |
 | Animal roaming, articulated models and mesh batching | [actors.js](src/actors.js), [actor-models.js](src/actor-models.js), [actor-mesh.js](src/actor-mesh.js) |

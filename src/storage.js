@@ -1,15 +1,26 @@
+import { editRegionKey, nearbyRegions } from './edit-regions.js';
+
 // Generated terrain is reconstructed from its seed. Only authored changes need a record.
 const DB_NAME = 'voxelia-worlds';
 
+function blockRegion(key) {
+  const [x, , z] = key.split(',');
+  return editRegionKey(x, z);
+}
+
 function openDatabase(factory) {
   return new Promise((resolve, reject) => {
-    const request = factory.open(DB_NAME, 1);
-    request.onupgradeneeded = () => {
+    const request = factory.open(DB_NAME, 2);
+    request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result;
-      db.createObjectStore('worlds', { keyPath: 'id' });
-      db.createObjectStore('players', { keyPath: 'worldId' });
-      const edits = db.createObjectStore('edits', { keyPath: ['worldId', 'key'] });
-      edits.createIndex('byWorld', 'worldId');
+      if (oldVersion === 0) {
+        db.createObjectStore('worlds', { keyPath: 'id' });
+        db.createObjectStore('players', { keyPath: 'worldId' });
+        const edits = db.createObjectStore('edits', { keyPath: ['worldId', 'key'] });
+        edits.createIndex('byWorld', 'worldId');
+      }
+      // v1 edits belong to classic worlds, which still read their original byWorld index.
+      request.transaction.objectStore('edits').createIndex('byRegion', ['worldId', 'region']);
     };
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -25,7 +36,14 @@ function openDatabase(factory) {
 function transaction(db, storeNames, mode, requests) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeNames, mode);
-    const results = requests(tx);
+    let results;
+    try {
+      results = requests(tx);
+    } catch (error) {
+      tx.abort();
+      reject(error);
+      return;
+    }
     tx.oncomplete = () => resolve(results.map((request) => request.result));
     tx.onabort = () => reject(tx.error ?? new Error('World storage transaction aborted.'));
   });
@@ -46,16 +64,29 @@ function temporaryStorage() {
     },
     async loadSession(id) {
       return {
-        edits: Object.fromEntries(edits.get(id) ?? []),
+        edits: Object.fromEntries(Array.from(edits.get(id)?.values() ?? []).flatMap((r) => [...r])),
         player: structuredClone(players.get(id) ?? null),
       };
+    },
+    async loadPlayer(id) {
+      return structuredClone(players.get(id) ?? null);
+    },
+    async loadNearbyEdits(id, x, z) {
+      return Object.fromEntries(
+        nearbyRegions(x, z).flatMap((key) => [...(edits.get(id)?.get(key) ?? [])]),
+      );
     },
     async savePlayer(id, player) {
       players.set(id, structuredClone(player));
     },
     async saveEdits(id, changes) {
+      const batch = changes.map(([key, block]) => [blockRegion(key), key, block]);
       if (!edits.has(id)) edits.set(id, new Map());
-      for (const [key, block] of changes) edits.get(id).set(key, block);
+      const regions = edits.get(id);
+      for (const [region, key, block] of batch) {
+        if (!regions.has(region)) regions.set(region, new Map());
+        regions.get(region).set(key, block);
+      }
     },
     async saveEdit(id, key, block) {
       return this.saveEdits(id, [[key, block]]);
@@ -92,6 +123,21 @@ export async function openWorldStorage() {
         player: player?.snapshot ?? null,
       };
     },
+    async loadPlayer(id) {
+      const [entry] = await transaction(db, 'players', 'readonly', (tx) => [
+        tx.objectStore('players').get(id),
+      ]);
+      return entry?.snapshot ?? null;
+    },
+    async loadNearbyEdits(id, x, z) {
+      const regions = await transaction(db, 'edits', 'readonly', (tx) => {
+        const index = tx.objectStore('edits').index('byRegion');
+        return nearbyRegions(x, z).map((region) => index.getAll([id, region]));
+      });
+      const result = {};
+      for (const rows of regions) for (const { key, block } of rows) result[key] = block;
+      return result;
+    },
     async savePlayer(id, player) {
       await transaction(db, 'players', 'readwrite', (tx) => [
         tx.objectStore('players').put({ worldId: id, snapshot: player }),
@@ -101,7 +147,9 @@ export async function openWorldStorage() {
     async saveEdits(id, changes) {
       await transaction(db, 'edits', 'readwrite', (tx) => {
         const edits = tx.objectStore('edits');
-        return changes.map(([key, block]) => edits.put({ worldId: id, key, block }));
+        return changes.map(([key, block]) =>
+          edits.put({ worldId: id, key, block, region: blockRegion(key) }),
+        );
       });
     },
     async saveEdit(id, key, block) {

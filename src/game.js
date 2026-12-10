@@ -11,6 +11,8 @@ import {
   WORLD_HEIGHT,
   isEquippable,
 } from './terrain.js';
+import { exactInteger, floorDiv } from './world-coordinates.js';
+import { editRegionKey, editRegion, EDIT_REGION_SIZE } from './edit-regions.js';
 import { BlockStore } from './voxel-mesh.js';
 import { VoxelRenderer } from './voxel-renderer.js';
 import { cameraView, viewBasis } from './camera.js';
@@ -47,6 +49,7 @@ const keysUsed = new Set([
   'KeyR',
   'KeyV',
   'KeyE',
+  'KeyM',
   'Escape',
   'ArrowLeft',
   'ArrowRight',
@@ -108,40 +111,132 @@ export function restoreHotbar(ids) {
   return HOTBAR.map((fallback, i) => (isEquippable(ids?.[i]) ? MATERIALS[ids[i]] : fallback));
 }
 
+function entry(options) {
+  const saved = options.player;
+  const terrain = createTerrain(options.seed, options.preset, options);
+  if (options.format === 2 && saved?.originX != null && saved?.originZ != null) {
+    try {
+      terrain.setOrigin({ x: saved.originX, z: saved.originZ });
+    } catch {
+      return { terrain, player: spawnPosition(terrain) };
+    }
+  }
+  const valid =
+    saved &&
+    ['x', 'y', 'z', 'yaw', 'pitch'].every((k) => Number.isFinite(saved[k])) &&
+    Math.abs(saved.x) < 8192 &&
+    Math.abs(saved.z) < 8192 &&
+    terrain.frame.contains(saved.x - HALF_WIDTH, saved.z - HALF_WIDTH) &&
+    terrain.frame.contains(saved.x + HALF_WIDTH, saved.z + HALF_WIDTH) &&
+    saved.y >= 0 &&
+    saved.y <= terrain.height - HEIGHT;
+  if (valid)
+    return {
+      terrain,
+      player: {
+        x: saved.x,
+        y: saved.y,
+        z: saved.z,
+        yaw: saved.yaw,
+        pitch: saved.pitch,
+        flying: saved.flying,
+      },
+    };
+  if (options.format === 2) terrain.setOrigin({ x: 0n, z: 0n });
+  return { terrain, player: spawnPosition(terrain) };
+}
+function spawnPosition(terrain) {
+  const spawn = terrain.getSpawn();
+  if (Math.abs(spawn.x) >= 4096 || Math.abs(spawn.z) >= 4096) {
+    const dx = 16 * Math.floor(spawn.x / 16),
+      dz = 16 * Math.floor(spawn.z / 16);
+    terrain.setOrigin({ x: terrain.frame.x + BigInt(dx), z: terrain.frame.z + BigInt(dz) });
+    spawn.x -= dx;
+    spawn.z -= dz;
+  }
+  return {
+    x: spawn.x,
+    y: spawn.y,
+    z: spawn.z,
+    yaw: Math.atan2(spawn.lookX ?? 0, -(spawn.lookZ ?? -1)),
+    pitch: -0.14,
+  };
+}
+function coordinate(value, frame) {
+  let n;
+  try {
+    n = exactInteger(typeof value === 'string' ? value.trim() : value);
+  } catch {
+    throw new RangeError('Enter a whole block coordinate.');
+  }
+  if (n < frame.min || n >= frame.max)
+    throw new RangeError(`Coordinates must be between ${frame.min} and ${frame.max - 1n}.`);
+  return n;
+}
+// Sample the destination before moving the live simulation. A sealed column
+// can have underground rooms, or a clear landing in the next column.
+function findLanding(store, x, z) {
+  for (let radius = 0; radius <= 8; radius++)
+    for (let dz = -radius; dz <= radius; dz++)
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== radius || !store.contains(x + dx, 0, z + dz))
+          continue;
+        const px = x + dx,
+          pz = z + dz;
+        const chunk = store.chunk(Math.floor(px / 16), Math.floor(pz / 16));
+        const index = (pz & 15) * 16 + (px & 15);
+        const top = Math.min(store.height - 1, chunk.maxY);
+        let clear = store.height - top - 1;
+        for (let cy = top; cy >= 0; cy--) {
+          const id = chunk.at(cy * 256 + index);
+          if (MATERIALS[id].solid || fluidInfo(id)) {
+            if (clear >= 2) return { x: px + 0.5, y: cy + 1, z: pz + 0.5 };
+            clear = 0;
+          } else clear++;
+        }
+        if (clear >= 2) return { x: px + 0.5, y: 0, z: pz + 0.5 };
+      }
+  throw new RangeError('The destination has no clear landing within eight blocks.');
+}
+
 export class Game {
-  constructor(canvas, options) {
+  static async open(canvas, options) {
+    const start = entry(options);
+    if (options.loadEdits) {
+      const { x, z } = start.terrain.frame.absolute(
+        Math.floor(start.player.x),
+        Math.floor(start.player.z),
+      );
+      options = { ...options, edits: await options.loadEdits(String(x), String(z)) };
+    }
+    return new Game(canvas, options, start);
+  }
+
+  constructor(canvas, options, start = entry(options)) {
     this.canvas = canvas;
-    this.options = options;
-    this.terrain = createTerrain(options.seed, options.preset);
-    this.store = new BlockStore(this.terrain, options.edits);
+    const { edits, ...settings } = options;
+    this.options = settings;
+    this.terrain = start.terrain;
+    this.store = new BlockStore(this.terrain, edits);
     this.renderer = new VoxelRenderer(canvas, this.store, this.options.quality);
-    const spawn = this.terrain.getSpawn();
+    this.player = start.player;
     const saved = options.player;
-    const valid =
-      saved &&
-      ['x', 'y', 'z', 'yaw', 'pitch'].every((k) => Number.isFinite(saved[k])) &&
-      saved.x >= HALF_WIDTH &&
-      saved.x <= WORLD_SIZE - HALF_WIDTH &&
-      saved.z >= HALF_WIDTH &&
-      saved.z <= WORLD_SIZE - HALF_WIDTH &&
-      saved.y >= 0 &&
-      saved.y <= WORLD_HEIGHT - HEIGHT;
-    this.player = valid
-      ? { ...saved }
-      : {
-          x: spawn.x,
-          y: spawn.y,
-          z: spawn.z,
-          yaw: Math.atan2(spawn.lookX ?? 0, -(spawn.lookZ ?? -1)),
-          pitch: -0.14,
-        };
     this.player.pitch = clamp(this.player.pitch, -1.54, 1.54);
     // Edits to a saved world can change the first-visit spawn cell.
-    while (this.collides(this.player) && this.player.y < WORLD_HEIGHT - HEIGHT - 1) this.player.y++;
+    while (this.collides(this.player) && this.player.y < this.terrain.height - HEIGHT - 1)
+      this.player.y++;
     this.flying = !!this.player.flying;
     this.clock = new WorldClock(saved?.clock);
     this.pendingEdits = new Map();
-    this.charges = new Charges(options.edits);
+    this.charges = new Charges(edits, this.store.frame);
+    this.writeRequest = null;
+    this.writeRetry = 0;
+    this.loading = false;
+    this.travelId = 0;
+    this.pageRetry = 0;
+    const { x, z } = this.worldPosition();
+    this.setLoadedRegion(x, z);
+    this.lastPageCheck = null;
     this.fluids = new FluidSimulation(this.store, (x, y, z, id) => this.writeCell(x, y, z, id));
     this.hotbar = restoreHotbar(saved?.hotbar);
     this.slot = Number.isInteger(saved?.slot) ? clamp(saved.slot, 0, this.hotbar.length - 1) : 0;
@@ -187,7 +282,8 @@ export class Game {
       if (e.repeat) return;
       if (e.code === 'Escape') this.pause();
       if (e.code === 'KeyE') this.pause('materials');
-      if (e.code === 'KeyR') {
+      if (e.code === 'KeyM' && this.options.format === 2) this.pause('atlas');
+      if (e.code === 'KeyR' && !this.loading) {
         const hit = this.getTarget();
         if (hit?.id === BLOCK.TNT) {
           this.editCell(hit.x, hit.y, hit.z, BLOCK.PRIMED_TNT);
@@ -308,17 +404,27 @@ export class Game {
     this.frameId = requestAnimationFrame((t) => this.frame(t));
   }
 
-  save() {
-    this.flushEdits();
-    this.options.onPlayerSave?.({
+  async save(wait = false) {
+    const edits = this.flushEdits(wait);
+    const snapshot = {
       ...this.player,
+      ...(this.options.format === 2
+        ? { originX: String(this.store.frame.x), originZ: String(this.store.frame.z) }
+        : {}),
       flying: this.flying,
       thirdPerson: this.thirdPerson,
       clock: this.clock.snapshot(),
       wildlife: this.wildlife.snapshot(),
       hotbar: this.hotbar.map((m) => m.id),
       slot: this.slot,
-    });
+    };
+    try {
+      await this.options.onPlayerSave?.(snapshot);
+      return await edits;
+    } catch {
+      this.options.onSaveError?.();
+      return false;
+    }
   }
 
   pause(reason = 'pause') {
@@ -358,10 +464,164 @@ export class Game {
     return this.renderer.setQuality(quality);
   }
 
+  worldPosition() {
+    const { x, z } = this.store.frame.absolute(
+      Math.floor(this.player.x),
+      Math.floor(this.player.z),
+    );
+    return { x: String(x), z: String(z) };
+  }
+
+  setLoadedRegion(x, z) {
+    this.loadedRegion = editRegionKey(x, z);
+    if (!this.options.loadEdits) return;
+    const local = this.store.frame.toLocal(
+      editRegion(x) * EDIT_REGION_SIZE,
+      editRegion(z) * EDIT_REGION_SIZE,
+    );
+    // Keep physics and simulation inside the last readable save window during
+    // a storage outage. Normal play refreshes the window at its middle boundary.
+    this.pageBounds = { x: local.x, z: local.z };
+  }
+
+  async loadRegion(x, z) {
+    // Await previous commits before reading a replacement window. Pausing
+    // simulation during the read prevents stale pages overwriting newer edits.
+    if (!(await this.flushEdits(true)))
+      throw new Error('Could not save the current area before travel.');
+    return this.options.loadEdits?.(String(x), String(z));
+  }
+
+  replaceEditWindow(edits, onChange, prepared) {
+    if (prepared) this.store.edits = prepared;
+    else this.store.replaceEdits(edits, onChange);
+    const charges = new Charges(edits, this.store.frame);
+    for (const key of charges.fuses.keys())
+      if (this.charges.fuses.has(key)) charges.fuses.set(key, this.charges.fuses.get(key));
+    this.charges = charges;
+  }
+
+  switchFrame(origin, x, z, shift) {
+    const savedAnimals = this.wildlife.snapshot();
+    this.lastPageCheck = null;
+    this.terrain.setOrigin(origin);
+    if (this.pageBounds && this.loadedRegion) {
+      const [rx, rz] = this.loadedRegion.split(',').map(BigInt);
+      this.pageBounds = this.store.frame.toLocal(rx * EDIT_REGION_SIZE, rz * EDIT_REGION_SIZE);
+    }
+    this.store.chunks.clear();
+    this.renderer.resetWorld();
+    if (shift && this.fluids) this.fluids.rebase(shift.dx, shift.dz);
+    else
+      this.fluids = new FluidSimulation(this.store, (x, y, z, id) => this.writeCell(x, y, z, id));
+    this.player.x = x;
+    this.player.z = z;
+    this.actorMesh.lastPlayer = null;
+    return savedAnimals;
+  }
+
+  async travelTo(xValue, zValue, yaw) {
+    const frame = this.store.frame;
+    const x = coordinate(xValue, frame),
+      z = coordinate(zValue, frame);
+    const request = ++this.travelId;
+    this.loading = true;
+    try {
+      const edits = await this.loadRegion(x, z);
+      if (request !== this.travelId || this.disposed) return;
+      const moving = this.options.format === 2;
+      const origin = moving
+        ? { x: floorDiv(x, 16n) * 16n, z: floorDiv(z, 16n) * 16n }
+        : { x: 0n, z: 0n };
+      const terrain = createTerrain(this.options.seed, this.options.preset, {
+        ...this.options,
+        origin,
+      });
+      const preview = new BlockStore(terrain, edits);
+      if (!edits) preview.edits = this.store.edits;
+      const landing = findLanding(preview, Number(x - origin.x), Number(z - origin.z));
+      const animals = this.switchFrame(origin, landing.x, landing.z);
+      if (edits) this.replaceEditWindow(edits, null, preview.edits);
+      const p = this.player;
+      p.y = landing.y;
+      if (Number.isFinite(yaw)) {
+        p.yaw = yaw;
+        p.pitch = -0.14;
+      }
+      this.velocity = 0;
+      this.grounded = false;
+      this.eyeOffset = 0;
+      this.wildlife = new Wildlife(this.store, this.options.seed, p, animals);
+      this.setLoadedRegion(x, z);
+      this.lastHud = 0;
+      this.save();
+    } finally {
+      if (request === this.travelId) this.loading = false;
+    }
+  }
+
+  updateRegion() {
+    if (this.options.format !== 2) return;
+    const p = this.player;
+    if (Math.abs(p.x) >= 4096 || Math.abs(p.z) >= 4096) {
+      const dx = 16 * Math.floor(p.x / 16),
+        dz = 16 * Math.floor(p.z / 16);
+      const frame = this.store.frame;
+      const previous = this.wildlife;
+      const animals = this.switchFrame(
+        { x: frame.x + BigInt(dx), z: frame.z + BigInt(dz) },
+        p.x - dx,
+        p.z - dz,
+        { dx, dz },
+      );
+      this.wildlife = new Wildlife(this.store, this.options.seed, p, animals);
+      this.wildlife.continueMotion(previous, dx, dz);
+    }
+    if (!this.options.loadEdits || this.loading) return;
+    // Paging boundaries align with chunks. Avoid BigInt conversion every frame.
+    const cell = Math.floor(p.x / 16) + ',' + Math.floor(p.z / 16);
+    if (this.lastPageCheck === cell && !this.pageRetry) return;
+    this.lastPageCheck = cell;
+    const { x, z } = this.worldPosition();
+    const key = editRegionKey(x, z);
+    if (key === this.loadedRegion || performance.now() < this.pageRetry) return;
+    const request = ++this.travelId;
+    this.loading = true;
+    this.loadRegion(x, z)
+      .then((edits) => {
+        if (request !== this.travelId || this.disposed) return;
+        this.replaceEditWindow(edits, (x, y, z) => {
+          this.renderer.invalidate(x, z);
+          this.fluids.changed(x, y, z);
+        });
+        this.setLoadedRegion(x, z);
+        this.pageRetry = 0;
+      })
+      .catch(() => {
+        this.options.onSaveError?.();
+        this.pageRetry = performance.now() + 5000;
+      })
+      .finally(() => {
+        if (request === this.travelId) this.loading = false;
+      });
+  }
+
   collides({ x, y, z }) {
+    const bounds = this.pageBounds;
     if (
-      y < 0 ||
-      y + HEIGHT > WORLD_HEIGHT ||
+      bounds &&
+      (x < bounds.x - 384 || x > bounds.x + 896 || z < bounds.z - 384 || z > bounds.z + 896)
+    )
+      return true;
+    const height = this.store.height ?? WORLD_HEIGHT;
+    if (y < 0 || y + HEIGHT > height) return true;
+    if (this.store.frame) {
+      if (
+        !this.store.frame.contains(x - HALF_WIDTH, z - HALF_WIDTH) ||
+        !this.store.frame.contains(x + HALF_WIDTH - 1e-10, z + HALF_WIDTH - 1e-10)
+      )
+        return true;
+    } else if (
       x < HALF_WIDTH ||
       z < HALF_WIDTH ||
       x > WORLD_SIZE - HALF_WIDTH ||
@@ -475,7 +735,7 @@ export class Game {
     this.store.remember(x, y, z, id);
     this.charges.track(x, y, z, id);
     this.renderer.invalidate(x, z);
-    this.pendingEdits.set([x, y, z].join(','), id);
+    this.pendingEdits.set(this.store.key(x, y, z), id);
     this.lastHud = 0;
   }
 
@@ -484,21 +744,42 @@ export class Game {
     this.fluids.changed(x, y, z);
   }
 
-  flushEdits() {
-    if (!this.pendingEdits.size) return;
-    this.options.onEdits?.([...this.pendingEdits]);
-    this.pendingEdits.clear();
+  async flushEdits(wait = false) {
+    while (this.writeRequest) {
+      if (!wait && !this.disposed) return this.writeRequest;
+      if (!(await this.writeRequest)) return false;
+    }
+    if (!this.pendingEdits.size) return true;
+    if (performance.now() < this.writeRetry && !wait) return false;
+    const batch = this.pendingEdits;
+    this.pendingEdits = new Map();
+    this.writeRequest = Promise.resolve()
+      .then(() => this.options.onEdits?.([...batch]))
+      .then(
+        () => true,
+        () => {
+          for (const [key, id] of batch)
+            if (!this.pendingEdits.has(key)) this.pendingEdits.set(key, id);
+          this.writeRetry = performance.now() + 5000;
+          this.options.onSaveError?.();
+          return false;
+        },
+      )
+      .finally(() => {
+        this.writeRequest = null;
+      });
+    return this.writeRequest;
   }
 
   removeAt({ x, y, z, id }) {
     // Remove the companion only if it still belongs to this fixture.
     for (const cell of objectCells(x, y, z, id))
-      if (inBounds(cell) && this.store.at(cell.x, cell.y, cell.z) === cell.id)
+      if (inBounds(cell, this.store) && this.store.at(cell.x, cell.y, cell.z) === cell.id)
         this.editCell(cell.x, cell.y, cell.z, BLOCK.AIR);
   }
 
   canPlace(cell) {
-    if (!inBounds(cell)) return false;
+    if (!inBounds(cell, this.store)) return false;
     const previous = this.store.at(cell.x, cell.y, cell.z);
     if (previous !== BLOCK.AIR && !fluidInfo(previous)) return false;
     const p = this.player,
@@ -515,6 +796,7 @@ export class Game {
   }
 
   act(button, repeating = false) {
+    if (this.loading) return false;
     const eyes = this.getEye(),
       view = this.getView(eyes);
     const tool = this.hotbar[this.slot];
@@ -547,6 +829,12 @@ export class Game {
 
   frame(now) {
     if (!this.active) return;
+    this.updateRegion();
+    if (this.loading) {
+      this.lastTime = now;
+      this.frameId = requestAnimationFrame((t) => this.frame(t));
+      return;
+    }
     const elapsed = Math.max(0.001, (now - this.lastTime) / 1000);
     this.lastTime = now;
     // Sample wall-clock frames independently of the capped physics timestep.
@@ -617,9 +905,8 @@ export class Game {
       const degrees = ((((yaw * 180) / Math.PI) % 360) + 360) % 360;
       const heading = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(degrees / 45) % 8];
       this.options.onHud?.({
-        x: Math.floor(x),
+        ...this.worldPosition(),
         y: Math.floor(y),
-        z: Math.floor(z),
         heading,
         degrees,
         target: underCrosshair

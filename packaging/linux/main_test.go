@@ -10,8 +10,9 @@ import (
 
 func TestGameHandler(t *testing.T) {
 	handler := gameHandler(fstest.MapFS{
-		"index.html": {Data: []byte("<title>Voxelia</title>")},
-		"src/app.js": {Data: []byte("export {};")},
+		"index.html":             {Data: []byte("<title>Voxelia</title>")},
+		"src/app.js":             {Data: []byte("export {};")},
+		"assets/tahoe/basin.vtz": {Data: []byte{0x1f, 0x8b}},
 	})
 	for _, tc := range []struct {
 		method, path    string
@@ -21,6 +22,7 @@ func TestGameHandler(t *testing.T) {
 		{"GET", "/", 200, "text/html", "<title>Voxelia</title>"},
 		{"GET", "/src/app.js", 200, "text/javascript", "export {};"},
 		{"HEAD", "/src/app.js", 200, "text/javascript", ""},
+		{"GET", "/assets/tahoe/basin.vtz", 200, "application/octet-stream", "\x1f\x8b"},
 		{"POST", "/", 405, "", ""},
 		{"GET", "/unknown.html", 404, "text/plain", "404 page not found\n"},
 		{"GET", "/src/", 404, "text/plain", "404 page not found\n"},

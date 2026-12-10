@@ -1,0 +1,210 @@
+/* The relief sheet keeps square map pixels at every viewport size. */
+.survey-view > :is(canvas, .iso-grid, .scan-grid, .view-label, .axis, .projection, .rmark) {
+  display: none;
+}
+#survey-preview {
+  position: absolute;
+  inset: 0;
+}
+.survey-view .view-expand {
+  z-index: 2;
+}
+.enlarged-survey {
+  height: min(72vh, 700px);
+}
+.survey-plate {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(150px, 1fr);
+  height: 100%;
+  color: #e3e2ce;
+  background: #242b25;
+}
+.survey-sheet {
+  position: relative;
+  container-type: size;
+  overflow: hidden;
+  background-color: #1c2826;
+  background-image:
+    linear-gradient(#9ab6a013 1px, transparent 1px),
+    linear-gradient(90deg, #9ab6a013 1px, transparent 1px);
+  background-size: 25px 25px;
+}
+.survey-map {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(100cqw, calc(100cqh * var(--map-ratio)));
+  aspect-ratio: var(--map-ratio);
+  outline: 1px solid #94a99a39;
+}
+.survey-map img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.map-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  display: grid;
+  place-content: center;
+  width: 17px;
+  height: 17px;
+  border: 1px solid #fae3ac;
+  border-radius: 50%;
+  color: #fff0cf;
+  background: #192920;
+  box-shadow: 0 1px 4px #111b;
+  font: 500 9px var(--mono);
+  padding: 0;
+}
+.map-pick {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  cursor: crosshair;
+}
+.map-pick.has-point::after {
+  content: '';
+  position: absolute;
+  left: var(--pick-x);
+  top: var(--pick-z);
+  width: 10px;
+  height: 10px;
+  border: 2px solid white;
+  outline: 1px solid #20291f;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: #db9f37;
+}
+.map-north,
+.map-scale {
+  position: absolute;
+  font: 500 9px var(--mono);
+  color: white;
+  text-shadow: 0 1px 3px #000;
+  background: #16221eab;
+}
+.map-north {
+  top: 5%;
+  left: 5%;
+  padding: 3px 5px;
+}
+.map-scale {
+  left: 5%;
+  bottom: 4%;
+  text-align: center;
+  border: solid #e1e1cf;
+  border-width: 0 1px 2px;
+}
+.survey-key {
+  align-self: center;
+  padding: 18px clamp(10px, 2.4vw, 32px);
+}
+.survey-location,
+.map-extent {
+  font: 500 9px/1.5 var(--mono);
+  color: #b6c1af;
+  letter-spacing: 0.05em;
+}
+.survey-location {
+  color: #ddba78;
+  text-transform: uppercase;
+}
+.survey-key h3 {
+  font-size: clamp(22px, 2.2vw, 34px);
+  margin: 2px 0 14px;
+}
+.survey-stops {
+  display: grid;
+}
+.map-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font: 600 14px/1.2 var(--sans, Barlow, sans-serif);
+  text-align: left;
+  color: #e1e4d7;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid #a5b39a29;
+}
+.map-entry b {
+  font: 500 10px var(--mono);
+  color: #d6b776;
+}
+.map-extent {
+  margin-top: 16px;
+}
+.map-extent strong {
+  font-size: 12px;
+  color: #e4e5d7;
+}
+button.map-entry:hover,
+button.map-entry[aria-pressed='true'] {
+  color: #f8cc7a;
+}
+button.map-pin:hover,
+button.map-pin[aria-pressed='true'] {
+  background: #efb557;
+  color: #20251f;
+}
+.travel-dialog {
+  width: min(700px, 95vw);
+}
+.travel-plate {
+  height: clamp(220px, 34vh, 355px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.travel-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.travel-form input {
+  font: 500 12px var(--mono);
+}
+.travel-form .form-actions {
+  margin-top: 12px;
+}
+.preset-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.preset-option .tahoe-thumb {
+  width: 100%;
+  height: 62px;
+  border-radius: 2px;
+  display: block;
+  object-fit: cover;
+}
+.world-thumb.tahoe-thumb {
+  object-fit: cover;
+}
+@media (max-width: 480px) {
+  .survey-key {
+    padding: 8px;
+  }
+  .map-entry {
+    font-size: 12px;
+    padding: 4px 0;
+  }
+  .survey-key h3 {
+    margin-bottom: 7px;
+  }
+  .survey-location,
+  .map-extent {
+    font-size: 8px;
+  }
+  .map-extent {
+    margin-top: 7px;
+  }
+  .travel-fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .preset-option span {
+    font-size: 12px;
+  }
+}

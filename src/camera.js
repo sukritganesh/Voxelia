@@ -10,15 +10,16 @@ export function viewBasis(yaw, pitch) {
 
 function cameraFits(store, x, y, z) {
   const radius = 0.14;
-  if (
-    x < radius ||
-    z < radius ||
-    y < radius ||
-    x > WORLD_SIZE - radius ||
-    z > WORLD_SIZE - radius ||
-    y > WORLD_HEIGHT - radius
-  )
+  if (y < radius || y > (store.height ?? WORLD_HEIGHT) - radius) return false;
+  if (store.frame) {
+    if (
+      !store.frame.contains(x - radius, z - radius) ||
+      !store.frame.contains(x + radius, z + radius)
+    )
+      return false;
+  } else if (x < radius || z < radius || x > WORLD_SIZE - radius || z > WORLD_SIZE - radius) {
     return false;
+  }
   for (let cy = Math.floor(y - radius); cy <= Math.floor(y + radius); cy++) {
     for (let cz = Math.floor(z - radius); cz <= Math.floor(z + radius); cz++) {
       for (let cx = Math.floor(x - radius); cx <= Math.floor(x + radius); cx++) {

@@ -25,8 +25,7 @@ function fillShadowAtlas(store, origin, pixels) {
         for (let z = 0; z < CHUNK_SIZE; z++) {
           const dest = tile + (dz + z) * ATLAS + dx;
           const source = (y * CHUNK_SIZE + z) * CHUNK_SIZE;
-          for (let x = 0; x < CHUNK_SIZE; x++)
-            pixels[dest + x] = castsShadow[chunk.data[source + x]];
+          for (let x = 0; x < CHUNK_SIZE; x++) pixels[dest + x] = castsShadow[chunk.at(source + x)];
         }
       }
     }

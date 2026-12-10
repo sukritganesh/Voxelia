@@ -7,12 +7,12 @@ const SIDES = [
   [0, -1],
   [0, 1],
 ];
-const AREA = WORLD_SIZE * WORLD_SIZE;
+
 const WORK_PER_TICK = 512;
 const RESTORE_PER_FRAME = 64;
-const REGION_COUNT = WORLD_SIZE / CHUNK_SIZE;
+
 const ACTIVE_RADIUS = 4;
-const regionKey = (cx, cz) => cz * REGION_COUNT + cx;
+const regionKey = (cx, cz) => cx + ',' + cz;
 
 function supported(store, x, y, z) {
   if (y === 0) return true;
@@ -67,6 +67,20 @@ export class FluidSimulation {
     this.elapsed = { water: 0, lava: 0 };
   }
 
+  rebase(dx, dz) {
+    const moved = new Map();
+    for (const queue of this.regions.values()) {
+      queue.x -= dx;
+      queue.z -= dz;
+      moved.set(regionKey(queue.x / CHUNK_SIZE, queue.z / CHUNK_SIZE), queue);
+    }
+    this.regions = moved;
+    this.restoring.clear();
+    this.visited.clear();
+    this.active = [];
+    this.center = null;
+  }
+
   focus(player) {
     // BlockStore already indexes saves by chunk. Open each local edit iterator
     // on first approach and leave distant flow queues dormant until revisited.
@@ -76,24 +90,20 @@ export class FluidSimulation {
     if (center === this.center) return;
     this.center = center;
     this.active = [];
-    for (
-      let z = Math.max(0, cz - ACTIVE_RADIUS);
-      z <= Math.min(REGION_COUNT - 1, cz + ACTIVE_RADIUS);
-      z++
-    ) {
-      for (
-        let x = Math.max(0, cx - ACTIVE_RADIUS);
-        x <= Math.min(REGION_COUNT - 1, cx + ACTIVE_RADIUS);
-        x++
-      ) {
+    for (let z = cz - ACTIVE_RADIUS; z <= cz + ACTIVE_RADIUS; z++)
+      for (let x = cx - ACTIVE_RADIUS; x <= cx + ACTIVE_RADIUS; x++) {
+        if (this.store.contains && !this.store.contains(x * CHUNK_SIZE, 0, z * CHUNK_SIZE))
+          continue;
         const key = regionKey(x, z);
         this.active.push(key);
         if (this.visited.has(key)) continue;
-        this.visited.add(key);
         const cells = this.store.editedCells?.(x, z);
         if (cells) this.restoring.set(key, cells);
       }
-    }
+    this.visited = new Set(this.active);
+    // On return the neighboring cells' edits restore both sides of a stalled flow.
+    for (const key of this.regions.keys()) if (!this.visited.has(key)) this.regions.delete(key);
+    for (const key of this.restoring.keys()) if (!this.visited.has(key)) this.restoring.delete(key);
   }
 
   restoreNearby() {
@@ -115,14 +125,24 @@ export class FluidSimulation {
   }
 
   enqueue(x, y, z) {
-    if (x < 0 || x >= WORLD_SIZE || z < 0 || z >= WORLD_SIZE || y < 0 || y >= WORLD_HEIGHT) return;
+    if (
+      this.store.contains
+        ? !this.store.contains(x, y, z)
+        : x < 0 || x >= WORLD_SIZE || z < 0 || z >= WORLD_SIZE || y < 0 || y >= WORLD_HEIGHT
+    )
+      return;
     const region = regionKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
     let queue = this.regions.get(region);
     if (!queue) {
-      queue = { water: new Set(), lava: new Set() };
+      queue = {
+        x: Math.floor(x / CHUNK_SIZE) * CHUNK_SIZE,
+        z: Math.floor(z / CHUNK_SIZE) * CHUNK_SIZE,
+        water: new Set(),
+        lava: new Set(),
+      };
       this.regions.set(region, queue);
     }
-    const key = y * AREA + z * WORLD_SIZE + x;
+    const key = y * 256 + (z & 15) * 16 + (x & 15);
     queue.water.add(key);
     queue.lava.add(key);
   }
@@ -149,9 +169,9 @@ export class FluidSimulation {
       let allowance = Math.ceil(remaining / (busy.length - index));
       for (const key of pending) {
         pending.delete(key);
-        const y = Math.floor(key / AREA);
-        const z = Math.floor(key / WORLD_SIZE) % WORLD_SIZE;
-        const x = key % WORLD_SIZE;
+        const y = Math.floor(key / 256);
+        const z = queue.z + ((key >> 4) & 15);
+        const x = queue.x + (key & 15);
         const id = this.store.at(x, y, z);
         const next = nextBlock(this.store, x, y, z, kind, id);
         if (next !== id) changes.push([x, y, z, next]);
