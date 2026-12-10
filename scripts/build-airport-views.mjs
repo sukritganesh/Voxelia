@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
+import { airportToSurvey, AIRPORT_RUNWAY } from '../src/airport-pavement.js';
 import { airportColumn } from '../src/tahoe-airport.js';
 import { AIRPORT_MAP, loadTahoeRelief } from '../src/tahoe-terrain.js';
 import { loadAirportCover } from './airport-cover.mjs';
@@ -23,8 +24,21 @@ for (let z = minZ; z < minZ + height; z++) {
     const natural = sample(x, z);
     const site = airportColumn(x, z, natural);
     const pixel = (z - minZ) * width + x - minX;
-    if (!site) {
-      if (natural.waterLevel <= natural.height) pixels.writeUInt32BE(cover(x, z), pixel * 4);
+    // Rotate the classified cover along with the field, then taper the rotation
+    // into the original surveyed woodland outside the airport precinct.
+    const { north, south } = AIRPORT_RUNWAY;
+    const border = Math.hypot(
+      Math.max(north.x - 340 - x, 0, x - north.x - 135),
+      Math.max(north.z - 76 - z, 0, z - south.z - 76),
+    );
+    const t = Math.max(0, 1 - border / 300);
+    const source = t ? airportToSurvey(x, z) : { x, z };
+    const blend = t * t * (3 - 2 * t);
+    const coverX = x + blend * (source.x - x),
+      coverZ = z + blend * (source.z - z);
+    if (!site?.clear) {
+      if (natural.waterLevel <= natural.height)
+        pixels.writeUInt32BE(cover(coverX, coverZ), pixel * 4);
       continue;
     }
     let roof = site.surface;
@@ -39,7 +53,7 @@ for (let z = minZ; z < minZ + height; z++) {
         roof = id;
       }
     }
-    const color = roof === BLOCK.GRASS ? cover(x, z, true) : palette[roof] * 256 + 255;
+    const color = roof === BLOCK.GRASS ? cover(coverX, coverZ, true) : palette[roof] * 256 + 255;
     pixels.writeUInt32BE(color, pixel * 4);
   }
 }

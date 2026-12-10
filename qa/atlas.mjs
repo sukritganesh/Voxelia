@@ -153,8 +153,19 @@ export async function verifyAtlas(browser) {
     await page.waitForFunction(() => {
       const hud = document.querySelector('#hud-position').textContent;
       const y = Number(hud.match(/Y (\d+)/)?.[1]);
-      return hud.includes('X 6370 ') && hud.includes('Z 20870') && y > 560 && y < 585;
+      return hud.includes('X 6406 ') && hud.includes('Z 20913') && y === 570;
     });
+    // Walk west toward the terminal without jumping over an apron terrace.
+    await page.keyboard.down('w');
+    try {
+      await page.waitForFunction(() => {
+        const hud = document.querySelector('#hud-position').textContent;
+        const m = hud.match(/X (\d+)\s+Y (\d+)\s+Z (\d+)/);
+        return m && Number(m[1]) <= 6396 && Number(m[2]) === 570 && Number(m[3]) === 20913;
+      });
+    } finally {
+      await page.keyboard.up('w');
+    }
     const x = '49999999999999999996',
       z = '-49999999999999999996';
     await page.evaluate(
@@ -283,7 +294,7 @@ export async function verifyAtlas(browser) {
     assert.equal(perWorld[1][0].name, 'Ridge shelter');
     assert.deepEqual(errors, []);
     console.log(
-      'Passed Tahoe launch, map pan and zoom, personal points, summit travel, world-edge editing and reload, and regional IndexedDB reads.',
+      'Passed Tahoe launch, map pan and zoom, personal points, summit travel, a level walk across the airport apron, world-edge editing and reload, and regional IndexedDB reads.',
     );
   } finally {
     await context.close();

@@ -40,10 +40,7 @@ try {
       (material) => document.querySelector('#hud-mode').textContent.includes(material),
       name,
     );
-  const pressMouse = async (button) => {
-    await page.mouse.down({ button });
-    await page.mouse.up({ button });
-  };
+  const pressMouse = (button) => page.mouse.click(480, 340, { button });
   const openStore = () =>
     page.evaluateHandle(async () =>
       (await import(new URL('src/storage.js', document.baseURI))).openWorldStorage(),
@@ -67,6 +64,11 @@ try {
   let store = await openStore();
   assert.equal(await store.evaluate((db) => db.persistent), true);
 
+  // Fine flight control leaves room to release Space on a slow renderer.
+  // Three blocks must fit below our feet and the floor must be within eye reach.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('slider', { name: 'Flight speed' }).press('Home');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await launch();
   const firstCanvas = await page.locator('#game-canvas').elementHandle();
   const altitude = await page
@@ -77,7 +79,7 @@ try {
   await page.keyboard.down('Space');
   await page.waitForFunction((base) => {
     const position = document.querySelector('#hud-position').textContent;
-    return Number(position.match(/Y (\d+)/)[1]) >= base + 4;
+    return Number(position.match(/Y (\d+)/)[1]) >= base + 3;
   }, altitude);
   await page.keyboard.up('Space');
   await page.keyboard.down('ArrowDown');

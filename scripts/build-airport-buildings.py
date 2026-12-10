@@ -24,6 +24,10 @@ WINDOW = (759900, 4308200, 760900, 4310240)
 TILE = "38119H83"
 ORIGIN_X, ORIGIN_Z = WINDOW[0] - 754000, 4330000 - WINDOW[3]
 DATUM = 1340
+SURVEY_NORTH = np.array([6841.4954, 19427.4001])
+SURVEY_SOUTH = np.array([6343.5011, 21983.0473])
+MODEL_NORTH = (6593, 19403)
+AX, AZ = (SURVEY_SOUTH - SURVEY_NORTH) / np.linalg.norm(SURVEY_SOUTH - SURVEY_NORTH)
 
 # Seed points select each connected elevated roof from the surface-minus-ground
 # raster. These are pixel addresses (right, down) in WINDOW, not world metres.
@@ -73,6 +77,81 @@ def compress_roof(grid):
     return base64.b64encode(out).decode("ascii")
 
 
+def aligned_samples(grid, survey_x, survey_z):
+    """Turn the roof samples about the runway onto the cardinal game grid."""
+    zs, xs = np.nonzero(grid)
+    dx = xs + survey_x + 0.5 - SURVEY_NORTH[0]
+    dz = zs + survey_z + 0.5 - SURVEY_NORTH[1]
+    x = MODEL_NORTH[0] + dx * AZ - dz * AX
+    z = MODEL_NORTH[1] + dx * AX + dz * AZ
+    x0, z0 = int(np.floor(x.min() - 0.5)), int(np.floor(z.min() - 0.5))
+    xx, zz = np.meshgrid(np.arange(x0, np.ceil(x.max() + 1)), np.arange(z0, np.ceil(z.max() + 1)))
+    dx = xx + 0.5 - MODEL_NORTH[0]
+    dz = zz + 0.5 - MODEL_NORTH[1]
+    survey_col = SURVEY_NORTH[0] + dx * AZ + dz * AX - survey_x - 0.5
+    survey_row = SURVEY_NORTH[1] - dx * AX + dz * AZ - survey_z - 0.5
+    return x0, z0, ndimage.map_coordinates(grid, [survey_row, survey_col], order=0, mode="grid-constant")
+
+
+def fit_box(mask):
+    """Fit straight eaves through the dominant edges, ignoring isolated returns."""
+    columns = mask.sum(axis=0)
+    rows = mask.sum(axis=1)
+    xs = np.flatnonzero(columns >= 0.5 * columns.max())
+    zs = np.flatnonzero(rows >= 0.5 * rows.max())
+    return xs[0], zs[0], xs[-1] + 1, zs[-1] + 1
+
+
+def straight_roof(samples, kind):
+    aligned = np.zeros_like(samples)
+    present = samples > 0
+    zs, xs = np.indices(samples.shape)
+
+    def section(box, axis=0, quantile=0.5):
+        x0, z0, x1, z1 = box
+        region = np.s_[z0:z1, x0:x1]
+        values = samples[region]
+        # One cross-section from the actual roof runs the full length of a bay.
+        # Each lane contains survey returns even where individual pixels drop out.
+        lanes = values.T if axis == 0 else values
+        heights = [np.rint(np.quantile(lane[lane > 0], quantile)) for lane in lanes]
+        aligned[region] = np.asarray(heights) if axis == 0 else np.asarray(heights)[:, None]
+
+    x0, z0, x1, z1 = box = fit_box(present)
+    if kind == "terminal":
+        # The apron-side deck sits below the two wings. The transverse cut
+        # through the main roof preserves the tall glazed A-frame between them.
+        east_wall = fit_box(samples >= 8)[2]
+        section((x0, z0, east_wall, z1), axis=1, quantile=0.82)
+        aligned[z0:z1, east_wall:x1] = 4
+    elif kind == "hangarA":
+        east_bay = fit_box(samples >= 8)[0]
+        south_end = fit_box(present & (zs >= z1))[3]
+        section((x0, z0, east_bay, z1), axis=1)
+        section((east_bay, z0, x1, south_end), axis=1)
+    elif kind == "northGable":
+        main = fit_box(samples >= 6)
+        section(main, axis=1)
+        section(fit_box(present & (xs < main[0])), axis=1)
+        section(fit_box(present & (zs >= main[3])), axis=1)
+    elif kind == "tower":
+        # The octagonal gallery steps out below the projecting glazed cab.
+        cx = round(np.median(xs[samples >= 16]))
+        cz = round(np.median(zs[samples >= 16]))
+        dx, dz = np.abs(xs - cx), np.abs(zs - cz)
+        gallery = (dx <= 5) & (dz <= 5) & (dx + dz <= 8)
+        cab = (dx <= 4) & (dz <= 4) & (dx + dz <= 6)
+        aligned[gallery] = 13
+        aligned[cab] = int(np.max(samples))
+    else:
+        section(box, axis=0 if kind in ("maintenance", "trailer") else 1)
+        if kind == "hangarD":
+            section(fit_box(present & (zs < z0)), axis=1)
+        elif kind == "hangarF":
+            section(fit_box(present & (zs >= z1)), axis=1)
+    return aligned
+
+
 def export(cache):
     ground = survey_window(cache, "be", "he")
     roof = survey_window(cache, "hh", "hh")
@@ -106,8 +185,12 @@ def export(cache):
         pad = ground[1104, 445] if kind == "terminal" else np.quantile(ground[mask], 0.1)
         base = round(float(pad) - DATUM)
         heights = np.where(inside, np.clip(np.rint(roof_heights - DATUM - base), 1, 30), 0).astype('uint8')
-        rows.append(dict(name=name, kind=kind, x=int(x0 + ORIGIN_X), z=int(z0 + ORIGIN_Z),
-                         width=int(x1 - x0), depth=int(z1 - z0), base=base,
+        grid_x, grid_z, samples = aligned_samples(heights, x0 + ORIGIN_X, z0 + ORIGIN_Z)
+        aligned = straight_roof(samples, kind)
+        zs, xs = np.nonzero(aligned)
+        heights = aligned[zs.min():zs.max()+1, xs.min():xs.max()+1]
+        rows.append(dict(name=name, kind=kind, x=int(grid_x + xs.min()), z=int(grid_z + zs.min()),
+                         width=heights.shape[1], depth=heights.shape[0], base=base if kind == "tower" else 569,
                          heights=compress_roof(heights)))
     output = ROOT / "src" / "airport-building-data.js"
     with output.open("w") as f:

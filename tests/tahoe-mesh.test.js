@@ -60,3 +60,24 @@ test('long shoreline cells follow the measured east slope of Fannette Island', a
   assert.ok(Math.sqrt(squaredError / samples) < 3, 'the shoreline transect must follow the lidar');
   assert.ok(mesh.vertices.byteLength + mesh.indices.byteLength < 1_000_000);
 });
+
+test('the distant airfield stays level across the runway and apron from approach altitude', async () => {
+  const survey = await loadTahoeSurvey(async (url) => new Response(await readFile(url)));
+  const origin = { x: 6592, z: 22000 };
+  const world = createTerrain('Tahoe', 'tahoe', { format: 2, survey, origin });
+  for (const coarse of [true, false]) {
+    const mesh = buildSurveyMesh(world, 32, 1200, coarse);
+    for (const [x, z] of [
+      [6580, 19409],
+      [6606, 20240],
+      [6593, 21000],
+      [6593, 22004],
+      [6406, 20913],
+      [6503, 21040],
+    ]) {
+      const surface = renderedHeight(mesh, x - origin.x, z - origin.z);
+      assert.ok(Math.abs(surface - 570) < 1e-6, `Distant height at ${x}, ${z}: ${surface}`);
+    }
+    assert.ok(mesh.vertices.length / 6 <= 65536);
+  }
+});

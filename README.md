@@ -34,7 +34,7 @@ Press **M** to open the world atlas, select a landmark on the relief map, and ch
 
 ![World atlas with a saved camp on Tahoe’s west shore](docs/images/world-atlas.webp)
 
-In the Tahoe atlas, choose **Lake Tahoe Airport → Travel here** to stand on the apron facing the terminal. The 2.60 km runway, parallel taxiway, displaced thresholds, and fourteen lidar-derived buildings share the basin’s one-metre grid. Fly above the field with **F** and **Space**, or set the world clock after sunset to see the edge lights and rotating beacon. [Airfield reconstruction and sources](docs/lake-tahoe-airport.md)
+In the Tahoe atlas, choose **Lake Tahoe Airport → Travel here** to stand on the apron facing the terminal. This branch’s preview squares the 2.60 km runway, taxiway and fourteen lidar-derived buildings to the voxel grid. The runway, apron and hangar floors meet at one level. The runway midpoint stays in the same spot in the basin. Fly above the field with **F** and **Space**, or set the world clock after sunset to see the edge lights and rotating beacon. [Airfield reconstruction and sources](docs/lake-tahoe-airport.md)
 
 ![Lake Tahoe Airport runway, taxiways and west-side buildings from the air in Voxelia](docs/images/tahoe-airport.webp)
 
