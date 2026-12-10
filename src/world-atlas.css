@@ -15,6 +15,7 @@
 .survey-plate {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(150px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   color: #e3e2ce;
   background: #242b25;
@@ -80,7 +81,10 @@
   border-width: 0 1px 2px;
 }
 .survey-key {
-  align-self: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
   padding: 18px clamp(10px, 2.4vw, 32px);
 }
 .survey-location,
@@ -93,12 +97,18 @@
   color: #ddba78;
   text-transform: uppercase;
 }
+.survey-key > :not(.survey-stops) {
+  flex-shrink: 0;
+}
 .survey-key h3 {
   font-size: clamp(22px, 2.2vw, 34px);
   margin: 2px 0 14px;
 }
 .survey-stops {
   display: grid;
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-width: thin;
 }
 .map-entry {
   display: flex;

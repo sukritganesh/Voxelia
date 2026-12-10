@@ -9,6 +9,7 @@ import { verifyWildlife } from './wildlife.mjs';
 import { verifyFluids } from './fluids.mjs';
 import { verifySandbox } from './sandbox.mjs';
 import { verifyAtlas } from './atlas.mjs';
+import { verifySouthShore } from './south-shore.mjs';
 
 const browser = await chromium.launch({
   headless: true,
@@ -165,6 +166,7 @@ try {
   await verifyFluids(browser);
   await verifyWorldClock(browser);
   await verifyAtlas(browser);
+  await verifySouthShore(browser);
 } finally {
   await browser.close();
 }

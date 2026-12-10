@@ -1,3 +1,4 @@
+import { savedPaint, spawnPaint } from './vehicle-paint.js';
 import { MATERIALS, WORLD_HEIGHT, WORLD_SIZE } from './terrain.js';
 import { fluidInfo } from './fluid-catalog.js';
 import { viewBasis } from './camera.js';
@@ -240,6 +241,7 @@ export class Boats {
       const boat = boatAt(item.id, item.type, x, item.y, z, item.yaw);
       const max = BOAT_TYPES[item.type].speed;
       boat.speed = Number.isFinite(item.speed) ? clamp(item.speed, -0.38 * max, max) : 0;
+      boat.paint = savedPaint(item.type, item.paint);
       boat.phase = Number.isFinite(item.phase) ? item.phase % TAU : 0;
       this.items.push(boat);
       if (boat.id === saved?.rider?.id) {
@@ -255,9 +257,10 @@ export class Boats {
 
   snapshot() {
     const frame = this.store.frame;
-    const items = this.items.map(({ id, type, x, y, z, yaw, speed, phase }) => ({
+    const items = this.items.map(({ id, type, paint, x, y, z, yaw, speed, phase }) => ({
       id,
       type,
+      paint,
       x,
       y,
       z,
@@ -306,6 +309,7 @@ export class Boats {
     while (ids.has(this.nextId))
       this.nextId = this.nextId >= Number.MAX_SAFE_INTEGER ? 1 : this.nextId + 1;
     boat.id = this.nextId;
+    boat.paint = spawnPaint(type);
     this.nextId = this.nextId >= Number.MAX_SAFE_INTEGER ? 1 : this.nextId + 1;
     boat.line = line;
     boat.grounded = !line.afloat;

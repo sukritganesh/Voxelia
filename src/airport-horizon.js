@@ -71,8 +71,9 @@ export class LiveChunkCoverage {
 
 // Compact, static GPU geometry for the buildings beyond the full-detail chunks.
 // Positions are small enough for exact signed shorts throughout the Tahoe site.
-export class AirportHorizon {
-  constructor(gl, compile, camera, illumination) {
+export class SurveyHorizon {
+  constructor(gl, compile, camera, illumination, site = 'airport') {
+    this.site = site;
     this.gl = gl;
     this.makeProgram = () =>
       compile(
@@ -80,6 +81,8 @@ export class AirportHorizon {
         `
       attribute vec3 pos;
       attribute vec4 tint;
+      attribute vec2 facadeUV;
+      varying mediump vec2 facade;
       uniform vec2 shift;
       uniform float time;
       varying mediump vec4 color;
@@ -87,7 +90,8 @@ export class AirportHorizon {
       ${camera}
       void main() {
         vec3 point=pos+vec3(shift.x,0.,shift.y);
-        if (tint.a>0.) point+=vec3(.5,.78,.5);
+        facade=facadeUV;
+        if (tint.a>.1) point+=vec3(.5,.78,.5);
         delta=(point-eye)/1024.;
         color=tint;
         gl_Position=project(point);
@@ -99,6 +103,7 @@ export class AirportHorizon {
         }
       }`,
         `precision mediump float;
+      varying mediump vec2 facade;
       varying mediump vec4 color;
       varying mediump vec3 delta;
       ${liveCoverageGLSL}
@@ -106,13 +111,18 @@ export class AirportHorizon {
       void main() {
         if(liveSurface(delta)) discard;
         vec3 lit=color.rgb*terrainTint();
-        if (color.a>0.) {
+        if (color.a>0. && color.a<.1) {
+          vec2 pane=mod(facade,vec2(6.,4.));
+          float window=step(1.,pane.x)*step(pane.x,3.)*step(1.2,pane.y)*step(pane.y,2.9);
+          lit=mix(lit,vec3(.36,.48,.50)*terrainTint(),window*(1.-smoothstep(.14,.8,length(delta))));
+        }
+        if (color.a>.1) {
           if (length(gl_PointCoord-vec2(.5))>.51 || length(delta)>5.) discard;
           lit=color.rgb*mix(1.,.64,skyLevels.x);
         }
         gl_FragColor=vec4(mix(lit,horizonColor(),min(.85,length(delta)*.037)),1.);
       }`,
-        ['pos', 'tint'],
+        ['pos', 'tint', 'facadeUV'],
         [
           'eye',
           'lens',
@@ -132,6 +142,14 @@ export class AirportHorizon {
   upload(model) {
     const { gl } = this;
     this.program = this.makeProgram();
+    if (model.mesh) {
+      this.faceCount = model.mesh.length / 12;
+      this.lightCount = 0;
+      this.buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, model.mesh, gl.STATIC_DRAW);
+      return;
+    }
     this.faceCount = (model.quads.length / 7) * 6;
     this.lightCount = model.lights.length / 4;
     const bytes = new ArrayBuffer((this.faceCount + this.lightCount) * 12);
@@ -139,11 +157,10 @@ export class AirportHorizon {
       paint = new Uint8Array(bytes);
     let n = 0;
     function vertex(x, y, z, id, shade, kind = 0) {
-      pos.set([x, y, z], n * 6);
-      paint.set(
-        colors[id].map((c) => Math.round(c * shade)),
-        n * 12 + 6,
-      );
+      pos[n * 6] = x;
+      pos[n * 6 + 1] = y;
+      pos[n * 6 + 2] = z;
+      for (let k = 0; k < 3; k++) paint[n * 12 + 6 + k] = Math.round(colors[id][k] * shade);
       paint[n * 12 + 9] = kind;
       n++;
     }
@@ -172,25 +189,43 @@ export class AirportHorizon {
     gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bytes), gl.STATIC_DRAW);
   }
 
-  draw(terrain, eye, time, setup, bindCoverage) {
-    const center = terrain.frame.toLocal(6500, 20500);
-    if (!terrain.airport || !center || Math.hypot(center.x - eye[0], center.z - eye[2]) > 12000)
+  draw(terrain, eye, time, setup, bindCoverage, forward) {
+    const town = this.site === 'town';
+    const anchorX = town ? 8000 : 6500,
+      anchorZ = town ? 16500 : 20500;
+    const center = terrain.frame.toLocal(anchorX, anchorZ);
+    if (!terrain[this.site] || !center || Math.hypot(center.x - eye[0], center.z - eye[2]) > 12000)
       return;
-    if (!this.buffer) this.upload(terrain.airport);
+    const model = town ? terrain.town.horizon : terrain.airport;
+    if (!this.buffer) this.upload(model);
     const { gl, program: p } = this;
     setup(p);
-    gl.uniform2f(p.shift, center.x - 6500, center.z - 20500);
+    gl.uniform2f(p.shift, center.x - anchorX, center.z - anchorZ);
     bindCoverage(p);
     gl.uniform1f(p.time, time);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.enableVertexAttribArray(p.pos);
     gl.enableVertexAttribArray(p.tint);
+    gl.enableVertexAttribArray(p.facadeUV);
+    gl.vertexAttribPointer(p.facadeUV, 2, gl.UNSIGNED_BYTE, false, 12, 10);
     gl.vertexAttribPointer(p.pos, 3, gl.SHORT, false, 12, 0);
     gl.vertexAttribPointer(p.tint, 4, gl.UNSIGNED_BYTE, true, 12, 6);
-    gl.drawArrays(gl.TRIANGLES, 0, this.faceCount);
-    gl.drawArrays(gl.POINTS, this.faceCount, this.lightCount);
+    if (model.tiles) {
+      const x = eye[0] - center.x + anchorX,
+        z = eye[2] - center.z + anchorZ;
+      for (const tile of model.tiles)
+        if (
+          Math.hypot(tile.x - x, tile.z - z) < 4600 &&
+          (!forward ||
+            (tile.x - x) * forward[0] + (tile.z - z) * forward[2] + (575 - eye[1]) * forward[1] >
+              -550)
+        )
+          gl.drawArrays(gl.TRIANGLES, tile.first, tile.count);
+    } else gl.drawArrays(gl.TRIANGLES, 0, this.faceCount);
+    if (this.lightCount) gl.drawArrays(gl.POINTS, this.faceCount, this.lightCount);
     gl.disableVertexAttribArray(p.pos);
     gl.disableVertexAttribArray(p.tint);
+    gl.disableVertexAttribArray(p.facadeUV);
   }
 
   dispose() {

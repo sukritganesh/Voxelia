@@ -29,6 +29,7 @@ import { BlockStore } from './voxel-mesh.js';
 import { VoxelRenderer } from './voxel-renderer.js';
 import { cameraView, viewBasis } from './camera.js';
 import { Wildlife, ActorMesh } from './actors.js';
+import { Cars } from './cars.js';
 import { Boats } from './boats.js';
 import { AircraftFleet, AIRCRAFT_TYPES } from './aircraft.js';
 import { Fires } from './fires.js';
@@ -260,6 +261,7 @@ export class Game {
     this.flashlight = saved?.flashlight === true;
     this.wildlife = new Wildlife(this.store, options.seed, this.player, saved?.wildlife);
     this.boats = new Boats(this.store, saved?.boats);
+    this.cars = new Cars(this.store, saved?.cars, this.terrain.town?.parked);
     this.minecarts = new Minecarts(this.store, saved?.minecarts);
     this.aircraft = new AircraftFleet(this.store, saved?.aircraft);
     this.fires = this.store.fires = new Fires(this.store, saved?.fires);
@@ -440,14 +442,19 @@ export class Game {
 
   riding() {
     return (
-      this.minecarts?.rider || this.boats?.aboard || this.aircraft?.pilot || this.wildlife?.ridden
+      this.cars?.rider ||
+      this.minecarts?.rider ||
+      this.boats?.aboard ||
+      this.aircraft?.pilot ||
+      this.wildlife?.ridden
     );
   }
 
   interact() {
     const p = this.player;
     let changed;
-    if (this.minecarts?.rider) changed = this.minecarts.interact(p);
+    if (this.cars?.rider) changed = this.cars.interact(p);
+    else if (this.minecarts?.rider) changed = this.minecarts.interact(p);
     else if (this.aircraft.pilot) changed = this.aircraft.interact(p);
     else if (this.boats.aboard) changed = this.boats.interact(p);
     else if (this.wildlife.ridden) changed = this.wildlife.dismount(p);
@@ -459,6 +466,7 @@ export class Game {
       if (!mount && MATERIALS[target?.id]?.sign) return this.openSign(target);
       changed =
         (mount && this.wildlife.mount(mount, p)) ||
+        this.cars?.interact(p) ||
         this.minecarts?.interact(p) ||
         this.aircraft.interact(p) ||
         this.boats.interact(p);
@@ -554,6 +562,7 @@ export class Game {
       hudCollapsed: this.hudCollapsed,
       signs: this.signs?.snapshot(),
       minecarts: this.minecarts?.snapshot(),
+      cars: this.cars?.snapshot(),
       wildlife: this.wildlife.snapshot(),
       boats: this.boats?.snapshot(),
       aircraft: this.aircraft?.snapshot(),
@@ -657,6 +666,7 @@ export class Game {
   switchFrame(origin, x, z, shift) {
     if (!shift) {
       this.boats?.detach();
+      this.cars?.leaveForTravel();
       this.minecarts?.leaveForTravel(this.player);
       this.aircraft?.leaveForTravel();
       this.wildlife.releaseRide?.();
@@ -665,12 +675,14 @@ export class Game {
     const boats = this.boats?.snapshot(),
       aircraft = this.aircraft?.snapshot(),
       shots = this.tools?.snapshot();
-    const carts = this.minecarts?.snapshot();
+    const carts = this.minecarts?.snapshot(),
+      cars = this.cars?.snapshot();
     const previousAircraft = this.aircraft;
     const sparks = this.tools?.sparks;
     this.lastPageCheck = null;
     this.terrain.setOrigin(origin);
     this.fires?.rebase();
+    if (this.cars) this.cars = new Cars(this.store, cars);
     if (this.minecarts) this.minecarts = new Minecarts(this.store, carts);
     if (this.boats) this.boats = new Boats(this.store, boats);
     if (this.aircraft) {
@@ -849,7 +861,9 @@ export class Game {
     }
     return !!(
       includeAnimals &&
-      (this.wildlife?.blocksPlayer({ x, y, z }) || this.minecarts?.blocksPlayer({ x, y, z }))
+      (this.wildlife?.blocksPlayer({ x, y, z }) ||
+        this.minecarts?.blocksPlayer({ x, y, z }) ||
+        this.cars?.blocksPlayer({ x, y, z }))
     );
   }
 
@@ -869,7 +883,12 @@ export class Game {
         if (this.wildlife?.blocksPlayer(p)) this.wildlife.pushPlayerStep(p, axis, amount);
         if (this.minecarts?.blocksPlayer(p)) this.minecarts.pushPlayerStep(p, axis, amount);
       }
-      if (!this.wildlife?.blocksPlayer(p) && !this.minecarts?.blocksPlayer(p)) return true;
+      if (
+        !this.wildlife?.blocksPlayer(p) &&
+        !this.minecarts?.blocksPlayer(p) &&
+        !this.cars?.blocksPlayer(p)
+      )
+        return true;
     }
     let clear = 0,
       hit = 1;
@@ -909,10 +928,11 @@ export class Game {
       );
     }
     const inCart = this.minecarts?.update(dt, p, k);
+    this.cars?.step(dt, p, k, this.wildlife);
     if (this.wildlife?.ridden) this.wildlife.ride(dt, p, k);
     if (this.recoveryDelay > 0) this.recoveryDelay -= dt;
     else if (this.integrity < 100) this.integrity = Math.min(100, this.integrity + 9 * dt);
-    if (inCart || wasPiloting || onBoat || this.wildlife?.ridden) {
+    if (this.cars?.rider || inCart || wasPiloting || onBoat || this.wildlife?.ridden) {
       this.running = false;
       this.flying = false;
       if (!event?.ejected) this.velocity = 0;
@@ -998,6 +1018,7 @@ export class Game {
 
   getView(eyes) {
     return (
+      this.cars?.view(this.player, this.thirdPerson) ??
       this.aircraft?.view(this.thirdPerson) ??
       this.boats?.view?.(this.player, this.thirdPerson) ??
       cameraView(this.store, eyes, viewBasis(this.player.yaw, this.player.pitch), this.thirdPerson)
@@ -1090,7 +1111,7 @@ export class Game {
   act(button, repeating = false) {
     if (this.loading) return false;
     if (this.aircraft?.pilot) return this.aircraft.fire(button);
-    if (this.boats?.atHelm || this.minecarts?.rider) return false;
+    if (this.cars?.rider || this.boats?.atHelm || this.minecarts?.rider) return false;
     const eyes = this.getEye(),
       view = this.getView(eyes);
     const tool = this.hotbar[this.slot];
@@ -1103,6 +1124,13 @@ export class Game {
       if (repeating) return false;
       if (button === 2) this.tools.launch(tool.action, eyes, view, this.throwPower);
       if (button === 0 && tool.action === 'dynamite') this.tools.place(target);
+      return false;
+    }
+    if (button === 2 && tool.car) {
+      if (!repeating) {
+        if (this.cars.spawn(tool.car, target, this.player)) this.save();
+        else this.options.onNotice?.('Choose clear, supported ground with room for the vehicle.');
+      }
       return false;
     }
     if (button === 2 && tool.cart) {
@@ -1158,6 +1186,7 @@ export class Game {
   toolHint(tool) {
     if (tool.species) return 'Right-click clear ground to spawn';
     if (tool.boat) return 'Right-click water or clear ground to launch';
+    if (tool.car) return 'Right-click clear ground to park';
     if (tool.cart) return 'Right-click a rail to place';
     if (tool.action === 'arrow')
       return this.bowDraw == null
@@ -1176,6 +1205,7 @@ export class Game {
   activityHint() {
     if (this.pageRetry && this.riding())
       return 'Waiting for saved terrain · ' + (this.boats.aboard ? 'X to disembark' : 'G to exit');
+    if (this.cars?.rider) return this.cars.hint(this.player);
     if (this.minecarts?.rider) return this.minecarts.hint(this.player);
     if (this.aircraft.pilot)
       return (
@@ -1187,6 +1217,7 @@ export class Game {
       return this.wildlife.ridden.species + ' · WASD ride · Shift canter · Space jump · G dismount';
     if (this.boats.aboard) return this.boats.hint(this.player);
     return (
+      this.cars?.hint(this.player) ||
       this.minecarts?.hint(this.player) ||
       this.aircraft.hint(this.player) ||
       this.boats.hint(this.player)
@@ -1253,7 +1284,7 @@ export class Game {
     this.flushEdits();
     const tool = this.hotbar[this.slot];
     const target =
-      this.aircraft.pilot || this.boats.atHelm || this.minecarts?.rider
+      this.aircraft.pilot || this.boats.atHelm || this.minecarts?.rider || this.cars?.rider
         ? null
         : pickBlock(this.store, eyes, view, !!fluidInfo(tool.id) || !!tool.boat);
     const submerged = sampleFluid(this.store, ...view.eye)?.kind === 'water';
@@ -1273,10 +1304,14 @@ export class Game {
         running: this.running,
         riding: !!this.wildlife.ridden,
         mountYaw: this.wildlife.ridden?.yaw,
-        seatedPose: this.minecarts?.riderPose(this.player) ?? this.boats.riderPose(this.player),
+        seatedPose:
+          this.cars?.riderPose(this.player) ??
+          this.minecarts?.riderPose(this.player) ??
+          this.boats.riderPose(this.player),
         sunlight,
       },
     );
+    this.cars?.appendMesh(this.actorMesh, view.eye, sunlight, !view.showAvatar);
     this.boats.appendMesh(this.actorMesh, view.eye, sunlight);
     this.minecarts?.appendMesh(this.actorMesh, view.eye, sunlight);
     this.aircraft.appendMesh(this.actorMesh, view.eye, sunlight);

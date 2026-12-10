@@ -11,9 +11,9 @@ import {
 } from '../src/tahoe-terrain.js';
 
 test('the packaged Tahoe survey aligns the lake, island, mountains and inland water', async () => {
-  let reads = 0;
+  const reads = [];
   const fromDisk = async (url) => {
-    reads++;
+    reads.push(url.pathname.split('/').pop());
     return new Response(await readFile(url));
   };
   // Exercise a cold module even when the mesh tests ran in this process first.
@@ -21,8 +21,21 @@ test('the packaged Tahoe survey aligns the lake, island, mountains and inland wa
   const a = openColdSurvey(fromDisk),
     b = openColdSurvey(fromDisk);
   assert.equal(a, b);
-  const { sample } = await a;
-  assert.equal(reads, 3); // Two survey grids and the airport horizon model.
+  const survey = await a,
+    { sample } = survey;
+  const terrain = createTerrain('town-landings', 'tahoe', { format: 2, survey });
+  assert.deepEqual(
+    reads.sort(),
+    [
+      'basin.vtz',
+      'emerald.vtz',
+      'airport-horizon.vtz',
+      'slt-cover.vtz',
+      'slt-waterfront.vtz',
+      'south-buildings.vtz',
+      'slt-streets.vtz',
+    ].sort(),
+  );
 
   // Basin floor, Fannette Island and water immediately west of the island.
   const deep = sample(4288, -11008);
@@ -41,7 +54,13 @@ test('the packaged Tahoe survey aligns the lake, island, mountains and inland wa
   const freel = TAHOE_LANDMARKS.find((place) => place.id === 'freel-peak');
   const summit = sample(freel.x, freel.z).height + TAHOE_DATUM;
   assert.ok(Math.abs(summit - 3317) < 16);
-  for (const { x, z } of TAHOE_LANDMARKS) assert.equal(sample(x, z).waterLevel, -1);
+  for (const { id, x, z } of TAHOE_LANDMARKS) {
+    const column = terrain.getColumn(x, z);
+    if (id === 'tahoe-keys-marina') {
+      assert.ok(column.building.top > column.waterLevel);
+      assert.ok(column.building.blockAt(column.building.top));
+    } else assert.equal(column.waterLevel, -1, id);
+  }
 
   assert.ok(sample(TAHOE_BOUNDS.maxX, TAHOE_BOUNDS.maxZ));
   assert.equal(sample(TAHOE_BOUNDS.maxX + 1, 0), null);
@@ -51,7 +70,10 @@ test('the packaged Tahoe survey aligns the lake, island, mountains and inland wa
 test('survey lakes retain their own shore levels across the transition to procedural terrain', async () => {
   const survey = await loadTahoeSurvey(async (url) => new Response(await readFile(url)));
   const terrain = createTerrain('shore-test', 'tahoe', { format: 2, survey });
-  for (const [x, z, dx, dz] of [[TAHOE_BOUNDS.maxX, 2112, 1, 0], [-8896, TAHOE_BOUNDS.minZ, 0, -1]]) {
+  for (const [x, z, dx, dz] of [
+    [TAHOE_BOUNDS.maxX, 2112, 1, 0],
+    [-8896, TAHOE_BOUNDS.minZ, 0, -1],
+  ]) {
     const edge = terrain.getColumn(x, z);
     assert.ok(edge.waterLevel > edge.height && edge.waterLevel < TAHOE_SEA_LEVEL);
     for (let distance = 1; distance <= 1024; distance++) {

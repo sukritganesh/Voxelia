@@ -1,5 +1,5 @@
 import { BLOCK, MATERIALS, WORLD_SIZE, CHUNK_SIZE, SEA_LEVEL } from './terrain.js';
-import { AirportHorizon, LiveChunkCoverage, liveCoverageGLSL } from './airport-horizon.js';
+import { SurveyHorizon, LiveChunkCoverage, liveCoverageGLSL } from './airport-horizon.js';
 import { buildMesh } from './voxel-mesh.js';
 import { fixtureBoxes } from './workshop.js';
 import {
@@ -105,7 +105,14 @@ function glColor(hex) {
   );
 }
 const palette = MATERIALS.filter(
-  (m) => (!m.fixture || m.flora) && !m.species && !m.boat && !m.aircraft && !m.action && !m.cart,
+  (m) =>
+    (!m.fixture || m.flora) &&
+    !m.species &&
+    !m.boat &&
+    !m.aircraft &&
+    !m.action &&
+    !m.cart &&
+    !m.car,
 )
   .map((m) => 'if (id == ' + m.id + ') return ' + glColor(m.color) + ';')
   .join('\n');
@@ -365,7 +372,7 @@ void main() {
   float dist=length(offset);
   ${
     tahoe
-      ? 'if (airportReady>.5 && insideMap(airportUV)) { if(liveSurface(offset)) discard; } else if(dist<innerRadius/1024.) discard;'
+      ? 'if ((airportReady>.5 && insideMap(airportUV)) || (townReady>.5 && insideMap(townUV))) { if(liveSurface(offset)) discard; } else if(dist<innerRadius/1024.) discard;'
       : 'if(dist<innerRadius/1024.) discard;'
   }
   vec3 haze=horizonColor();
@@ -598,6 +605,10 @@ export class VoxelRenderer {
         'emeraldMap',
         'airportMap',
         'airportReady',
+        'townMap',
+        'townReady',
+        'keysMap',
+        'keysReady',
         'chunkMask',
         'eyeInChunk',
         'mapReady',
@@ -605,7 +616,10 @@ export class VoxelRenderer {
     );
     this.landscape = null;
     this.coverage = tahoe ? new LiveChunkCoverage(gl) : null;
-    this.airportHorizon = tahoe ? new AirportHorizon(gl, createProgram, CAMERA, CLOCK_LIGHT) : null;
+    this.airportHorizon = tahoe ? new SurveyHorizon(gl, createProgram, CAMERA, CLOCK_LIGHT) : null;
+    this.townHorizon = tahoe
+      ? new SurveyHorizon(gl, createProgram, CAMERA, CLOCK_LIGHT, 'town')
+      : null;
     this.surveyMaps = tahoe ? new TahoeSurfaceMaps(gl) : null;
     this.skyData = makeBuffer(gl, new Float32Array([-1, -1, 3, -1, -1, 3]));
     this.lineData = makeBuffer(gl, lineVertices());
@@ -834,6 +848,8 @@ export class VoxelRenderer {
     gl.disableVertexAttribArray(far.pos);
     gl.disableVertexAttribArray(far.tint);
     if (!submerged) this.airportHorizon?.draw(this.store.terrain, eye, time, setup, bindCoverage);
+    if (!submerged)
+      this.townHorizon?.draw(this.store.terrain, eye, time, setup, bindCoverage, basis.forward);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     const t = traced ? this.tracedTerrain : this.terrain;
     setup(t);
@@ -918,6 +934,7 @@ export class VoxelRenderer {
     this.signals.dispose();
     this.surveyMaps?.dispose();
     this.airportHorizon?.dispose();
+    this.townHorizon?.dispose();
     this.coverage?.dispose();
     this.gl.deleteBuffer(this.actorData);
     this.gl.deleteBuffer(this.skyData);

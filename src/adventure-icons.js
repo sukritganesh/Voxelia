@@ -1,6 +1,27 @@
 // Compact side silhouettes stay readable in both the palette and the hotbar.
-export function adventureIcon({ boat, aircraft, action, color }) {
+export function adventureIcon({ boat, aircraft, car, action, color }) {
   const path = (fill, d) => '<path fill="' + fill + '" d="' + d + '"/>';
+  if (car) {
+    const tall = car === 'van' || car === 'shuttle';
+    const longRoof = tall || car === 'wagon' || car === 'suv';
+    const roof = tall ? 8 : car === 'suv' || car === 'pickup' ? 11 : 13;
+    const tail = longRoof ? 29 : car === 'pickup' ? 18 : 21;
+    return (
+      path(color, `M2 18l5-2 5-${17 - roof}h${tail - 12}l2 ${17 - roof} 7 1v5H2z`) +
+      path(
+        '#324954',
+        `M9 16l4-${15 - roof}h3v${16 - roof}zm9 0v-${16 - roof}h${Math.max(1, tail - 18)}l1 ${16 - roof}z`,
+      ) +
+      path('#ded6b9', 'M2 19h3v2H2z') +
+      path('#414748', 'M2 22h28v2H2z') +
+      [8, 25]
+        .map(
+          (x) =>
+            `<circle cx="${x}" cy="23" r="3.2" fill="#252c30"/><circle cx="${x}" cy="23" r="1.3" fill="#adb6b4"/>`,
+        )
+        .join('')
+    );
+  }
   if (boat) {
     if (boat === 'sailboat')
       return (

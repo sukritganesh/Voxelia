@@ -1,3 +1,5 @@
+import { CAR_BLOCKS, CAR_MATERIALS } from './car-types.js';
+import { TOWN_BLOCKS, TOWN_MATERIALS } from './town-materials.js';
 import { EXPEDITION_BLOCKS, EXPEDITION_MATERIALS } from './expedition-catalog.js';
 import { RAIL_BLOCKS, RAIL_MATERIALS } from './rail-catalog.js';
 import { ADVENTURE_BLOCKS, ADVENTURE_MATERIALS } from './adventure-catalog.js';
@@ -57,6 +59,8 @@ export const BLOCK = Object.freeze({
   ...ADVENTURE_BLOCKS,
   ...RAIL_BLOCKS,
   ...EXPEDITION_BLOCKS,
+  ...TOWN_BLOCKS,
+  ...CAR_BLOCKS,
 });
 
 function material(id, name, color, solid = true, object = false, transparent = false) {
@@ -102,6 +106,8 @@ export const MATERIALS = Object.freeze([
   ...ADVENTURE_MATERIALS,
   ...RAIL_MATERIALS,
   ...EXPEDITION_MATERIALS,
+  ...TOWN_MATERIALS,
+  ...CAR_MATERIALS,
 ]);
 
 // Derived flow levels and companion cells belong to the world, never the palette.
@@ -301,7 +307,9 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
       edgeDistance = Math.hypot(tx - ex, tz - ez);
       if (edgeDistance === 0) {
         const natural = survey.sample(tx, tz);
-        return survey.airport?.column(tx, tz, natural) ?? natural;
+        return (
+          survey.airport?.column(tx, tz, natural) ?? survey.town?.column(tx, tz, natural) ?? natural
+        );
       }
       if (edgeDistance < 1024) edge = survey.sample(ex, ez);
     }
@@ -475,7 +483,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
         surface = surfaces[column];
       if (y < 0) return BLOCK.AIR;
       if (y === height) return surface;
-      if (y > height) return y <= water[column] ? BLOCK.WATER : (decor.get(index) ?? BLOCK.AIR);
+      if (y > height) return decor.get(index) ?? (y <= water[column] ? BLOCK.WATER : BLOCK.AIR);
       const bedrockTop = Math.max(0, height - soil[column]);
       if (y <= bedrockTop && (!mesa || y <= level - 7)) return BLOCK.STONE;
       if (mesa && (y <= bedrockTop || surface === BLOCK.OCHRE || surface === BLOCK.TERRACOTTA))
@@ -665,6 +673,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
     frame,
     preset,
     airport: survey?.airport,
+    town: survey?.town,
     height: heightLimit,
     seaLevel: level,
     inBounds: (x, y, z) => y >= 0 && y < heightLimit && frame.contains(x, z),

@@ -27,3 +27,29 @@ https://gis.wildlife.ca.gov/images/rest/services/Base_Remote_Sensing/NAIP_2022/I
 https://www.cityofslt.gov/DocumentCenter/View/5029/Airport-Master-Plan-Update---Phase-I-Report-Compressed
 https://www.cityofslt.gov/DocumentCenter/View/23688/LakeTahoeAirportMasterPlan_DISMND_2025-10-06
 Voxelia generated the editable scenery, map texture and distant models.
+
+South Lake Tahoe buildings. USA Structures, Oak Ridge National Laboratory and
+FEMA Geospatial Response Office. September 2026 Esri service snapshot, CC BY 4.0.
+https://www.arcgis.com/home/item.html?id=0ec8512ad21e4bb987d7e848d14e7e24
+https://creativecommons.org/licenses/by/4.0/
+Voxelia clipped, straightened and fitted the footprints and modeled the architecture.
+Roof heights use the 2010 Lake Tahoe Basin LiDAR where supported: https://doi.org/10.5069/G9PN93H2
+City limits: US Census TIGERweb Incorporated Places, GEOID 0673108, and TRPA.
+https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Places_CouSub_ConCity_SubMCD/MapServer/4
+https://maps.trpa.org/server/rest/services/Boundaries/MapServer/2
+
+Streets, hydrography and shoreline structures via the Tahoe Regional Planning Agency.
+https://maps.trpa.org/server/rest/services/DataDownloader_Transportation/MapServer/2
+https://maps.trpa.org/server/rest/services/DataDownloader_SoilsandHydro/MapServer/29
+https://maps.trpa.org/server/rest/services/DataDownloader_Shorezone/MapServer/7
+Voxelia aligned streets to the block axes, constructed docks and modeled channel depths.
+USDA 2022 NAIP orthophotography distributed by California Department of Fish and Wildlife
+informed marina layout, shorelines, public spaces and ground cover.
+https://gis.wildlife.ca.gov/images/rest/services/Base_Remote_Sensing/NAIP_2022/ImageServer
+
+Ground cover contains modified Copernicus Sentinel data (2021) processed by the
+ESA WorldCover consortium. © ESA WorldCover project 2021, CC BY 4.0.
+Zanaga et al., ESA WorldCover 10 m 2021 v200. Voxelia resampled the tree class
+and combined it with NAIP aerial information to classify game surfaces.
+https://doi.org/10.5281/zenodo.7254221
+https://creativecommons.org/licenses/by/4.0/

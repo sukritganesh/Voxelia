@@ -19,6 +19,8 @@ The survey uses **WGS84 / UTM zone 10N**. At the survey origin, easting is 754,0
 
 Across the Sierra divide, the southwest corner includes a canyon draining away from Tahoe. Its lowest source elevation is 1,098 m. Fitting that canyon together with Freel Peak into the 2,048 m world height requires compressing elevations below 1,460 m in that corner. The lowest terrain there appears at about 1,347 m. This affects 16,803 regional grid samples (0.45%). The builder checks that all of those samples are outside the watershed. Zero mapped waterbody samples fall within the adjusted area. The lakebed and land elevations in the underlying watershed survey retain their measured scale.
 
+South Lake Tahoe adds surveyed streets, buildings and navigable waterways to the south shore. [Town reconstruction and sources](south-lake-tahoe.md)
+
 Lake Tahoe Airport levels the developed ground, turns the runway and buildings onto the block axes, and grades the edge back into the bare-earth terrain. [Airport reconstruction](lake-tahoe-airport.md)
 The game chooses vegetation, bed material, exposed granite and snow from elevation and slope.
 

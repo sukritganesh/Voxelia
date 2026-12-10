@@ -1,3 +1,4 @@
+import { vehicleModels } from './vehicle-paint.js';
 // Coordinates are metres from the fuselage centre, with the propeller toward -Z.
 export const AIRCRAFT_TYPES = Object.freeze({
   biplane: {
@@ -325,9 +326,9 @@ function buildNewAirframe(type, d, box, strut) {
   box(0, -smallGear / 2, thirdZ, 0.1, smallGear * 0.93, 0.11, metal);
   box(0, -smallGear + 0.22, thirdZ, 0.17, 0.44, 0.41, rubber);
 }
-function makeModel(type) {
+function makeModel(type, scheme) {
   const d = AIRCRAFT_TYPES[type],
-    [body, wing, stripe] = paint[type];
+    [body, wing, stripe] = scheme ? scheme.map(color) : paint[type];
   const nose = -d.length * 0.43,
     tail = d.length * 0.57,
     semi = d.span / 2;
@@ -487,9 +488,7 @@ function makeModel(type) {
   box(0, 0, nose - 0.38, 0.22, 0.22, 0.24, stripe);
   return parts;
 }
-const models = Object.fromEntries(
-  Object.keys(AIRCRAFT_TYPES).map((type) => [type, makeModel(type)]),
-);
+const aircraftModel = vehicleModels(makeModel);
 
 export function aircraftAxes(a) {
   const s = Math.sin(a.yaw),
@@ -568,7 +567,7 @@ export function drawAircraft(mesh, a, eye, sun, drawPilot) {
     altitudeDial: -(a.y % 1000) * ((2 * Math.PI) / 1000),
     speedDial: 2.1 - Math.min(1, a.speed / (1.45 * AIRCRAFT_TYPES[a.type].cruise)) * 4.2,
   };
-  for (const part of models[a.type]) {
+  for (const part of aircraftModel(a.type, a.paint)) {
     if (part.joint === 'pilot' && !drawPilot) continue;
     if (part.joint === 'exhaust') {
       const length = 0.026 + a.engine * (0.56 + 0.13 * Math.sin(3 * a.prop));
