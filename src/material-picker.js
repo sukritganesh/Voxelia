@@ -49,6 +49,7 @@ export const groups = {
     BLOCK.GLASS,
     BLOCK.GLASS_PANE,
   ],
+  Vehicles: EQUIPPABLE_MATERIALS.filter((m) => m.car).map((m) => m.id),
   Railway: EQUIPPABLE_MATERIALS.filter((m) => m.rail || m.cart).map((m) => m.id),
   Furniture: [
     BLOCK.FENCE,

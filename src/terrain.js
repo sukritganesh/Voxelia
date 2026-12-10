@@ -1,3 +1,4 @@
+import { CAR_BLOCKS, CAR_MATERIALS } from './car-types.js';
 import { TOWN_BLOCKS, TOWN_MATERIALS } from './town-materials.js';
 import { EXPEDITION_BLOCKS, EXPEDITION_MATERIALS } from './expedition-catalog.js';
 import { RAIL_BLOCKS, RAIL_MATERIALS } from './rail-catalog.js';
@@ -59,6 +60,7 @@ export const BLOCK = Object.freeze({
   ...RAIL_BLOCKS,
   ...EXPEDITION_BLOCKS,
   ...TOWN_BLOCKS,
+  ...CAR_BLOCKS,
 });
 
 function material(id, name, color, solid = true, object = false, transparent = false) {
@@ -105,6 +107,7 @@ export const MATERIALS = Object.freeze([
   ...RAIL_MATERIALS,
   ...EXPEDITION_MATERIALS,
   ...TOWN_MATERIALS,
+  ...CAR_MATERIALS,
 ]);
 
 // Derived flow levels and companion cells belong to the world, never the palette.

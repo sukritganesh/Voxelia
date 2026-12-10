@@ -1,6 +1,15 @@
 // Scheme zero retains the original model. The other schemes selectively repaint
 // panels and trim, leaving mechanical parts, glazing and upholstery intact.
 const alternatives = {
+  // Road vehicles use body paint; glass, lights and interior trim keep their finishes.
+  hatchback: [0x688c94, 0xbc5844, 0xd7d6cc],
+  sedan: [0x863e3c, 0xc9cdd0, 0x384653],
+  wagon: [0x567185, 0xc4b794, 0x874f43],
+  pickup: [0x4d6760, 0xd7d4c8, 0x526f89],
+  suv: [0x4e6961, 0x8995a2, 0x884f43],
+  van: [0x7e99a1, 0xaf6d51, 0x596b75],
+  shuttle: [0x946c50, 0x627b9a, 0xa15143],
+
   // Boats use hull, gunwale, boot stripe and deck colours.
   kayak: [
     [0xba4438, 0xeb7a4d, 0x453e46, 0xd5b68d],

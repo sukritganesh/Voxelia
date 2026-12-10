@@ -6,6 +6,8 @@ import { BLOCK } from '../src/terrain.js';
 import { Boats, BOAT_TYPES } from '../src/boats.js';
 import { AircraftFleet, AIRCRAFT_TYPES } from '../src/aircraft.js';
 import { Minecarts } from '../src/rails.js';
+import { CAR_TYPES } from '../src/car-types.js';
+import { Cars } from '../src/cars.js';
 import { CART_TYPES, RAIL_BLOCKS } from '../src/rail-catalog.js';
 
 const player = { x: 8, y: 21, z: 20.5, yaw: 0, pitch: 0 };
@@ -22,6 +24,12 @@ const templates = [
     fleet: AircraftFleet,
     field: 'planes',
     store: { height: 256, at: (_x, y) => (y < 20 ? BLOCK.STONE : BLOCK.AIR) },
+  },
+  {
+    types: CAR_TYPES,
+    fleet: Cars,
+    field: 'items',
+    store: { height: 256, at: (_x, y) => (y <= 20 ? BLOCK.ASPHALT : BLOCK.AIR) },
   },
   {
     types: CART_TYPES,

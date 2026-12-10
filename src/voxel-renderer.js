@@ -105,7 +105,14 @@ function glColor(hex) {
   );
 }
 const palette = MATERIALS.filter(
-  (m) => (!m.fixture || m.flora) && !m.species && !m.boat && !m.aircraft && !m.action && !m.cart,
+  (m) =>
+    (!m.fixture || m.flora) &&
+    !m.species &&
+    !m.boat &&
+    !m.aircraft &&
+    !m.action &&
+    !m.cart &&
+    !m.car,
 )
   .map((m) => 'if (id == ' + m.id + ') return ' + glColor(m.color) + ';')
   .join('\n');
