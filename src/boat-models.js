@@ -1,3 +1,4 @@
+import { vehicleModels } from './vehicle-paint.js';
 // Hulls point towards -Z. Heights are measured from the waterline, in metres.
 // Each band supplies both the visible hull and its footprint in the simulation.
 const HULL_BANDS = [
@@ -207,12 +208,13 @@ function helmStation(box, spec, base, consoleColor) {
     box(x + side * 0.12, spec.seat + 0.29, z - 0.65, 0.13, 0.02, 0.13, 0x668c95);
 }
 
-function buildPwc(box, spec) {
-  box(0, spec.deck, -0.67, 0.81, 0.32, 0.92, 0x2daea6);
+function buildPwc(box, spec, scheme) {
+  const fairing = scheme?.[1] ?? 0x2daea6;
+  box(0, spec.deck, -0.67, 0.81, 0.32, 0.92, fairing);
   box(0, spec.deck + 0.32, -0.53, 0.57, 0.16, 0.52, 0x273846);
   box(0, 0.7, -0.3, 0.12, 0.17, 0.12, METAL);
   box(0, 0.84, -0.3, 0.68, 0.065, 0.09, SEAT);
-  box(0, spec.deck, 0.44, 0.53, 0.34, 1.16, 0x2daea6);
+  box(0, spec.deck, 0.44, 0.53, 0.34, 1.16, fairing);
   box(0, spec.seat - 0.09, 0.44, 0.49, 0.09, 1.21, SEAT);
   box(0, spec.seat, 0.87, 0.44, 0.07, 0.34, SEAT);
   box(0, -0.11, 1.55, 0.26, 0.13, 0.16, 0x182d35);
@@ -296,7 +298,7 @@ function buildCruiser(box, spec) {
   box(-0.65, roof, 0.23, 0.55, 0.42, 0.53, 0xc7bda6);
 }
 
-function buildSpeedboat(box, spec) {
+function buildSpeedboat(box, spec, scheme) {
   const top = spec.deck + 0.29;
   for (const [lo, hi, width] of HULL_BANDS.slice(0, 4))
     box(
@@ -310,7 +312,7 @@ function buildSpeedboat(box, spec) {
     );
   box(0, top, -1.01, 2.03, 0.31, 0.1, 0x668991);
   box(0, top + 0.31, -1.01, 2.03, 0.05, 0.11, METAL);
-  helmStation(box, spec, spec.deck, 0xae4938);
+  helmStation(box, spec, spec.deck, scheme?.[0] ?? 0xae4938);
   box(-0.56, spec.deck, 0.15, 0.59, 0.39, 0.58, SEAT);
   box(-0.56, spec.seat, 0.39, 0.59, 0.3, 0.1, SEAT);
   box(0, spec.deck, 1.65, 1.92, 0.38, 0.58, 0xe5ddc3);
@@ -326,9 +328,10 @@ const superstructures = {
   speedboat: buildSpeedboat,
 };
 
-function hull(type, spec) {
+function hull(type, scheme) {
+  const spec = BOAT_TYPES[type];
   const { parts, box } = boxSet();
-  const [paint, rail, stripe, floor] = PAINT[type];
+  const [paint, rail, stripe, floor] = scheme ?? PAINT[type];
   const { width, length, deck, seat, helm } = spec;
   const gunwale = type === 'kayak' ? 0.22 : deck + 0.26;
   const rim = type === 'kayak' ? 0.09 : 0.12;
@@ -351,7 +354,7 @@ function hull(type, spec) {
   box(0, deck, -0.465 * length, 0.27 * width, gunwale - deck, 0.07 * length, rail);
   box(0, deck, stern - 0.05, width * hullBands(type).at(-1)[2], gunwale - deck, 0.1, paint);
   if (superstructures[type]) {
-    superstructures[type](box, spec);
+    superstructures[type](box, spec, scheme);
     return parts;
   }
   if (type === 'kayak') {
@@ -462,7 +465,7 @@ fan.box(0, -0.83, 0, 0.14, 1.66, 0.08, 0x57452e);
 fan.box(0, -0.11, 0, 0.22, 0.22, 0.12, 0xc7c1ad);
 const foam = boxSet();
 foam.box(0, 0, 0, 0.1, 0.016, 0.38, 0xc1dfd9);
-const hulls = Object.fromEntries(Object.entries(BOAT_TYPES).map(([k, v]) => [k, hull(k, v)]));
+const boatHull = vehicleModels(hull);
 const kayakPaddle = paddle(),
   portOar = oar(-1),
   starboardOar = oar(1);
@@ -471,7 +474,7 @@ const kayakPaddle = paddle(),
 // Narrow rails stay outside the walkable deck edge.
 export function standingHeight(type, x, z) {
   let height = BOAT_TYPES[type].deck;
-  for (const { lo, hi } of hulls[type][0].boxes) {
+  for (const { lo, hi } of boatHull(type)[0].boxes) {
     if (hi[0] - lo[0] < 0.15 || hi[2] - lo[2] < 0.14) continue;
     if (x > lo[0] && x < hi[0] && z > lo[2] && z < hi[2]) height = Math.max(height, hi[1]);
   }
@@ -487,7 +490,7 @@ export function boatPoint(boat, x, z) {
 export function renderBoat(mesh, boat, eye, sunlight) {
   const spec = BOAT_TYPES[boat.type];
   const deckPose = { x: boat.x, y: boat.y + boat.bob, z: boat.z, yaw: boat.yaw };
-  mesh.actor(hulls[boat.type], deckPose, eye, sunlight);
+  mesh.actor(boatHull(boat.type, boat.paint), deckPose, eye, sunlight);
   const draw = (model, x, y, z, angle, roll) => {
     const pos = boatPoint(boat, x, z);
     mesh.actor(

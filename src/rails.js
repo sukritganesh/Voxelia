@@ -1,3 +1,4 @@
+import { savedPaint, spawnPaint } from './vehicle-paint.js';
 import { MATERIALS, WORLD_HEIGHT } from './terrain.js';
 import { traceCells } from './voxel-ray.js';
 import { exactInteger } from './world-coordinates.js';
@@ -165,6 +166,7 @@ export class Minecarts {
         }
       }
       const cart = shell(raw.id, raw.type);
+      cart.paint = savedPaint(raw.type, raw.paint);
       cart.x = raw.x + Number(dx);
       cart.y = raw.y;
       cart.z = raw.z + Number(dz);
@@ -232,6 +234,7 @@ export class Minecarts {
     while (used.has(this.nextId))
       this.nextId = this.nextId === Number.MAX_SAFE_INTEGER ? 1 : this.nextId + 1;
     cart.id = this.nextId;
+    cart.paint = spawnPaint(type);
     this.nextId = this.nextId === Number.MAX_SAFE_INTEGER ? 1 : this.nextId + 1;
     this.items.push(cart);
     return cart;

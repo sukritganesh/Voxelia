@@ -1,3 +1,4 @@
+import { savedPaint, spawnPaint } from './vehicle-paint.js';
 import { crashEffects, updateCrashEffects, drawCrashEffects } from './aircraft-effects.js';
 import { AircraftPayloads } from './aircraft-payloads.js';
 import { MATERIALS } from './terrain.js';
@@ -308,6 +309,7 @@ function advance(store, a, dt, keys, wind) {
 }
 const fields = [
   'type',
+  'paint',
   'id',
   'x',
   'y',
@@ -360,6 +362,7 @@ function unpack(record, store) {
   if (record.y < 0 || record.y >= store.height || (store.frame && !store.frame.contains(x, z)))
     return null;
   const a = makeAircraft(record.type, x, record.y, z, record.yaw, record.id);
+  a.paint = savedPaint(a.type, record.paint);
   const bounds = {
     pitch: 1.17,
     bank: 1.4,
@@ -428,6 +431,7 @@ export class AircraftFleet {
       const contact = wheelContact(this.store, worldPoint(a, axes, wheel));
       if (!contact || contact.liquid || Math.abs(contact.offset) > 0.12) return null;
     }
+    a.paint = spawnPaint(type);
     this.nextId++;
     this.planes.push(a);
     return a;
