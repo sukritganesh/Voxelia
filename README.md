@@ -6,13 +6,13 @@ A single-player voxel sandbox for the desktop browser. Explore river valleys, cl
 
 ## Play on Linux
 
-Download Voxelia v0.8.0 for Linux. Choose **amd64** for an x86-64 Intel or AMD PC, or **arm64** for 64-bit ARM. Both launchers include the Lake Tahoe survey and airport and open the game in your desktop browser. [Voxelia v0.8.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.8.0)
+Download Voxelia v0.9.0 for Linux. Choose **amd64** for an x86-64 Intel or AMD PC, or **arm64** for 64-bit ARM. Both launchers include the Lake Tahoe survey, airport and town of South Lake Tahoe and open the game in your desktop browser. [Voxelia v0.9.0 downloads and release notes](https://github.com/sukritganesh/Voxelia/releases/tag/v0.9.0)
 
 For an x86-64 PC, run these commands in your download directory.
 
 ```sh
-tar -xzf voxelia-0.8.0-linux-amd64.tar.gz
-cd voxelia-0.8.0-linux-amd64
+tar -xzf voxelia-0.9.0-linux-amd64.tar.gz
+cd voxelia-0.9.0-linux-amd64
 ./voxelia
 ```
 
