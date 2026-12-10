@@ -22,14 +22,15 @@ for (const [seconds, ids] of [
 ])
   for (const id of ids) FUELS.set(id, seconds);
 for (const material of MATERIALS)
-  if (['table', 'tableEnd', 'chair', 'privy'].includes(material.fixture))
+  if (material.fuel && !material.directBurnOnly) FUELS.set(material.id, material.fuel);
+  else if (['table', 'tableEnd', 'chair', 'privy'].includes(material.fixture))
     FUELS.set(material.id, 10);
 
 function grass(id) {
   return id === BLOCK.GRASS || id === BLOCK.MEADOW_TURF;
 }
 function duration(id) {
-  return FUELS.get(id) ?? (grass(id) ? 3 : 1.2);
+  return MATERIALS[id]?.fuel ?? FUELS.get(id) ?? (grass(id) ? 3 : 1.2);
 }
 const flame = [1.8, 0.55, 0.08],
   core = [2.1, 1.25, 0.26];
@@ -220,7 +221,7 @@ export class Fires {
         this.cells.delete(key);
         this.revision++;
         if (grass(id)) game.editCell(x, y, z, BLOCK.DIRT);
-        else if (FUELS.has(id)) game.removeAt({ x, y, z, id });
+        else if (FUELS.has(id) || MATERIALS[id]?.directBurnOnly) game.removeAt({ x, y, z, id });
       }
     }
   }

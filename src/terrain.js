@@ -1,3 +1,5 @@
+import { EXPEDITION_BLOCKS, EXPEDITION_MATERIALS } from './expedition-catalog.js';
+import { RAIL_BLOCKS, RAIL_MATERIALS } from './rail-catalog.js';
 import { ADVENTURE_BLOCKS, ADVENTURE_MATERIALS } from './adventure-catalog.js';
 import { AIRFIELD_BLOCKS, AIRFIELD_MATERIALS } from './airfield-materials.js';
 import { FLUID_BLOCKS, FLUID_MATERIALS } from './fluid-catalog.js';
@@ -53,6 +55,8 @@ export const BLOCK = Object.freeze({
   ...OUTDOOR_BLOCKS,
   ...AIRFIELD_BLOCKS,
   ...ADVENTURE_BLOCKS,
+  ...RAIL_BLOCKS,
+  ...EXPEDITION_BLOCKS,
 });
 
 function material(id, name, color, solid = true, object = false, transparent = false) {
@@ -96,6 +100,8 @@ export const MATERIALS = Object.freeze([
   ...OUTDOOR_MATERIALS,
   ...AIRFIELD_MATERIALS,
   ...ADVENTURE_MATERIALS,
+  ...RAIL_MATERIALS,
+  ...EXPEDITION_MATERIALS,
 ]);
 
 // Derived flow levels and companion cells belong to the world, never the palette.
@@ -220,6 +226,19 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
       ? clamp(options.seaLevel, MIN_SEA_LEVEL, MAX_SEA_LEVEL)
       : SEA_LEVEL;
   const level = survey?.seaLevel ?? proceduralLevel;
+  const garden = options.garden === true && !survey;
+  const meadowPlants = [
+    BLOCK.DAISIES,
+    BLOCK.BLUEBELLS,
+    BLOCK.CONEFLOWER,
+    BLOCK.GOLDENROD,
+    BLOCK.BUNCHGRASS,
+    BLOCK.SUNFLOWER,
+    BLOCK.HUCKLEBERRY,
+  ];
+  const bankPlants = [BLOCK.MARIGOLD, BLOCK.IRIS, BLOCK.SEDGE, BLOCK.REEDS];
+  const uplandPlants = [BLOCK.FIREWEED, BLOCK.JUNIPER, BLOCK.BLUEBELLS, BLOCK.BUNCHGRASS];
+  const desertPlants = [BLOCK.AGAVE, BLOCK.SAGEBRUSH, BLOCK.PRICKLY_PEAR];
   const key = seedNumber(seed);
   const mesa = preset === 'mesa';
   const alpine = preset === 'alpine';
@@ -377,6 +396,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
       z,
       y: ground.height + 1,
       tall: 5 + ((roll >>> 24) % 4),
+      variety: (roll >>> 18) % 3,
       pine: !!survey || alpine || (roll & 3) !== 0,
     };
   }
@@ -430,12 +450,20 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
           }
           continue;
         }
-        const plant = meterGrid.lattice(key + 9, wx, wz) % 192;
+        const roll = meterGrid.lattice(key + 9, wx, wz);
+        const plant = roll % 192;
         if (surface === BLOCK.GRASS && plant < 12) {
-          decor.set((height + 1) * CHUNK_AREA + index, plant < 2 ? BLOCK.FLOWER : BLOCK.FERN);
+          let id = plant < 2 ? BLOCK.FLOWER : BLOCK.FERN;
+          if (garden && plant < 2) {
+            const patch = height < level + 3 ? bankPlants : alpine ? uplandPlants : meadowPlants;
+            id = patch[(roll >>> 12) % patch.length];
+          }
+          decor.set((height + 1) * CHUNK_AREA + index, id);
           maxGround = Math.max(maxGround, height + 1);
         } else if (mesa && height > level + 1 && plant < 3) {
-          decor.set((height + 1) * CHUNK_AREA + index, BLOCK.SCRUB);
+          const id =
+            garden && plant === 0 ? desertPlants[(roll >>> 12) % desertPlants.length] : BLOCK.SCRUB;
+          decor.set((height + 1) * CHUNK_AREA + index, id);
           maxGround = Math.max(maxGround, height + 1);
         }
       }
@@ -473,7 +501,9 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
       if (
         previous === BLOCK.AIR ||
         MATERIALS[previous].object ||
-        (previous === BLOCK.LEAVES && id === BLOCK.WOOD)
+        ((previous === BLOCK.LEAVES ||
+          (previous >= BLOCK.CEDAR_LEAVES && previous <= BLOCK.MAPLE_LEAVES)) &&
+          (id === BLOCK.WOOD || (id >= BLOCK.CEDAR_LOG && id <= BLOCK.MAPLE_LOG)))
       ) {
         decor.set(offset, id);
         maxGround = Math.max(maxGround, y);
@@ -492,17 +522,27 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
         if (!tree) continue;
         const { x, y, z, tall, pine } = tree;
         const top = y + tall;
+        const trunk = !garden
+          ? BLOCK.WOOD
+          : pine
+            ? tree.variety
+              ? BLOCK.PINE_LOG
+              : BLOCK.CEDAR_LOG
+            : tree.variety
+              ? BLOCK.ASPEN_LOG
+              : BLOCK.MAPLE_LOG;
+        const crown = !garden ? BLOCK.LEAVES : BLOCK.CEDAR_LEAVES + (trunk - BLOCK.CEDAR_LOG);
         const radii = pine ? [0, 1, 1, 2, 1, 2] : [1, 2, 3, 2];
         for (let layer = 0; layer < radii.length; layer++) {
           const r = radii[layer];
           for (let dz = -r; dz <= r; dz++) {
             for (let dx = -r; dx <= r; dx++) {
               if (r > 0 && Math.abs(dx) + Math.abs(dz) > r + (r > 1 ? 1 : 0)) continue;
-              stamp(x + dx, top - layer, z + dz, BLOCK.LEAVES);
+              stamp(x + dx, top - layer, z + dz, crown);
             }
           }
         }
-        for (let ty = y; ty < top; ty++) stamp(x, ty, z, BLOCK.WOOD);
+        for (let ty = y; ty < top; ty++) stamp(x, ty, z, trunk);
       }
     }
     const bands = [[minGround, maxGround]];

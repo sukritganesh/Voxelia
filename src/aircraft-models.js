@@ -573,9 +573,15 @@ export function drawAircraft(mesh, a, eye, sun, drawPilot) {
     if (part.joint === 'exhaust') {
       const length = 0.026 + a.engine * (0.56 + 0.13 * Math.sin(3 * a.prop));
       const center = [part.center[0], part.center[1], part.center[2] + length / 2];
-      meshBox(mesh, eye, sun, worldPoint(a, axes, center), axes,
+      meshBox(
+        mesh,
+        eye,
+        sun,
+        worldPoint(a, axes, center),
+        axes,
         [part.half[0], part.half[1], length / 2],
-        [0.57 + a.engine * 0.9, 0.39 + a.engine * 0.41, 0.32 + a.engine * 0.74]);
+        [0.57 + a.engine * 0.9, 0.39 + a.engine * 0.41, 0.32 + a.engine * 0.74],
+      );
       continue;
     }
     const angle = part.angle + (states[part.joint] ?? 0);

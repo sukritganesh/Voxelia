@@ -1,6 +1,9 @@
 import { addAirfieldModels } from './airfield-materials.js';
 import { BLOCK, MATERIALS, WORLD_HEIGHT, WORLD_SIZE } from './terrain.js';
 import { FLOOR_SUPPORT, WALL_SUPPORTS } from './outdoor-catalog.js';
+import { addGardenModels } from './garden-models.js';
+import { fenceBoxes } from './fence.js';
+import { railBoxes } from './rail-catalog.js';
 import { addOutdoorModels } from './outdoor-models.js';
 
 // Boxes use sixteenth-metres in the unrotated cell, with the front toward -Z.
@@ -12,6 +15,7 @@ function model(name, design) {
   models[name] = boxes;
 }
 addOutdoorModels(model);
+addGardenModels(model);
 addAirfieldModels(model);
 model('anvil', (b) => {
   b('BASALT', 3, 0, 3, 10, 2, 10);
@@ -121,6 +125,17 @@ export function placementCells(x, y, z, id, yaw, target) {
     const base = id === BLOCK.TORCH ? BLOCK.WALL_TORCH : BLOCK.OIL_LAMP;
     return [{ x, y, z, id: base + turn }];
   }
+  if (id === BLOCK.SIGN) {
+    if (!target) return [];
+    const turn = WALL_SUPPORTS.findIndex(
+      ([dx, dy, dz]) => target.x === x + dx && target.y === y + dy && target.z === z + dz,
+    );
+    if (turn >= 0) return [{ x, y, z, id: BLOCK.WALL_SIGN + turn }];
+    if (target.y !== y - 1) return [];
+    // Face the builder. Positive camera yaw turns east from north.
+    const facing = (((Math.round(yaw / (Math.PI / 2)) + 2) % 4) + 4) % 4;
+    return [{ x, y, z, id: BLOCK.SIGN + facing }];
+  }
   if (MATERIALS[id].support) return [{ x, y, z, id }];
   const quarterTurns = Math.round(yaw / (Math.PI / 2)) + 2;
   const rotation = ((quarterTurns % 4) + 4) % 4;
@@ -153,7 +168,9 @@ export function inBounds({ x, y, z }, store) {
 // Bake rotated box bounds once. Terrain vertices use ordinary material IDs,
 // so the same wood, metal, and masonry patterns appear on props and blocks.
 const modelCache = new Map();
-export function fixtureBoxes(id) {
+export function fixtureBoxes(id, store, x, y, z) {
+  if (id === BLOCK.FENCE) return fenceBoxes(id, BLOCK.CEDAR_LOG, store, x, y, z);
+  if (MATERIALS[id].rail) return railBoxes(id, store, x, y, z);
   if (modelCache.has(id)) return modelCache.get(id);
   const { fixture, rotation } = MATERIALS[id];
   const boxes = models[fixture].map(({ material, x, y, z, w, h, d }) => {

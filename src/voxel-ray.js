@@ -1,4 +1,22 @@
+import { fixtureBoxes } from './workshop.js';
 import { BLOCK, MATERIALS } from './terrain.js';
+
+function boxEntry(cell, eye, ray, box, entry, exit) {
+  for (let axis = 0; axis < 3; axis++) {
+    const low = cell[axis] + box.lo[axis] - eye[axis];
+    const high = cell[axis] + box.hi[axis] - eye[axis];
+    if (!ray[axis]) {
+      if (low > 0 || high < 0) return Infinity;
+      continue;
+    }
+    const a = low / ray[axis],
+      b = high / ray[axis];
+    entry = Math.max(entry, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+    if (exit < entry) return Infinity;
+  }
+  return entry;
+}
 
 // Walk the exact sequence of intersected voxels. The last empty cell supplies
 // the placement face even at negative-facing or axis-aligned intersections.
@@ -14,19 +32,14 @@ export function traceCells(store, eye, ray, reach, accepts) {
     const [x, y, z] = cell;
     const id = store.at(x, y, z);
     if (id !== BLOCK.AIR && accepts(id)) {
-      const axis = MATERIALS[id].thinAxis;
-      if (axis === undefined) return { x, y, z, id, previous, distance };
-      const halfThickness = axis === 1 ? 1 / 16 : 1 / 32;
-      const center = cell[axis] + (axis === 1 ? halfThickness : 0.5) - eye[axis];
-      if (!ray[axis]) {
-        if (Math.abs(center) <= halfThickness) return { x, y, z, id, previous, distance };
-      } else {
-        const mid = center / ray[axis];
-        const half = Math.abs(halfThickness / ray[axis]);
-        const entry = Math.max(distance, mid - half);
-        if (entry <= Math.min(reach, mid + half, ...next))
-          return { x, y, z, id, previous, distance: entry };
-      }
+      const m = MATERIALS[id];
+      if (m.thinAxis === undefined && !m.sign && id !== BLOCK.FENCE)
+        return { x, y, z, id, previous, distance };
+      const exit = Math.min(reach, ...next);
+      let nearest = Infinity;
+      for (const box of fixtureBoxes(id, store, x, y, z))
+        nearest = Math.min(nearest, boxEntry(cell, eye, ray, box, distance, exit));
+      if (Number.isFinite(nearest)) return { x, y, z, id, previous, distance: nearest };
     }
     previous = { x, y, z };
     const axis = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : next[1] < next[2] ? 1 : 2;

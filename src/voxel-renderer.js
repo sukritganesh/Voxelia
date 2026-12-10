@@ -67,6 +67,7 @@ attribute vec2 uv;
 attribute float face, material, shade;
 uniform vec3 origin;
 uniform FRAG_PREC vec2 beaconAxis;
+uniform vec3 breeze;
 ${CAMERA}
 varying FRAG_PREC vec2 tile;
 varying FRAG_PREC vec3 world, offset;
@@ -79,6 +80,11 @@ void main() {
     position.xz = origin.xz + pivot + vec2(dot(d,vec2(beaconAxis.x,-beaconAxis.y)),
                                            dot(d,beaconAxis.yx));
   }
+  if (shade < 0.) {
+    float bend = max(0., -shade - 1.);
+    float ripple = .65 + .35*sin(breeze.z*1.3 + position.x*.48 + position.z*.27);
+    position.xz += breeze.xy * (.018 * bend * bend * ripple);
+  }
   offset = position - eye;
   #ifdef LIMITED_FRAGMENT_PRECISION
   world = pos + mod(origin, 64.);
@@ -88,7 +94,7 @@ void main() {
   tile = uv;
   side = face;
   kind = material;
-  ao = shade;
+  ao = shade < 0. ? 1. : shade;
   gl_Position = project(position);
 }`;
 
@@ -98,7 +104,9 @@ function glColor(hex) {
     'vec3(' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => (c / 255).toFixed(4)).join(',') + ')'
   );
 }
-const palette = MATERIALS.filter((m) => !m.fixture && !m.species)
+const palette = MATERIALS.filter(
+  (m) => (!m.fixture || m.flora) && !m.species && !m.boat && !m.aircraft && !m.action && !m.cart,
+)
   .map((m) => 'if (id == ' + m.id + ') return ' + glColor(m.color) + ';')
   .join('\n');
 // The same sky, twilight and ambient colors reach the horizon, nearby blocks,
@@ -174,7 +182,7 @@ void main() {
       if (fleck > .96) color = mix(color, baseColor(${BLOCK.STONE}), .33);
     }
   }
-  if (id == ${BLOCK.WOOD}) {
+  if (id == ${BLOCK.WOOD} || (id >= ${BLOCK.CEDAR_LOG} && id <= ${BLOCK.MAPLE_LOG})) {
     if (f == 2 || f == 3) {
       float ring = mod(floor(max(abs(pix.x-7.5),abs(pix.y-7.5))),3.);
       color = mix(color, vec3(.74,.55,.31), .55);
@@ -193,7 +201,7 @@ void main() {
     if (mod(pix.y,4.) < .5 || mod(pix.x + row*4.,8.) < .5) color = mix(color,vec3(.65,.59,.50),.68);
   }
   if (id == ${BLOCK.GRAVEL}) pattern *= 2.3;
-  if (id == ${BLOCK.LEAVES}) {
+  if (id == ${BLOCK.LEAVES} || (id >= ${BLOCK.CEDAR_LEAVES} && id <= ${BLOCK.MAPLE_LEAVES})) {
     pattern += (fleck-.5)*.16;
     if (fleck < .1) color *= .80;
   }
@@ -547,6 +555,7 @@ export class VoxelRenderer {
         [
           ...camera,
           'origin',
+          'breeze',
           'time',
           'submerged',
           'fogEnd',
@@ -747,6 +756,7 @@ export class VoxelRenderer {
     actorVertices,
     lighting = DEFAULT_LIGHTING,
     beam = null,
+    wind = null,
   ) {
     const { gl, canvas, profile } = this;
     const traced = this.quality === 'high';
@@ -831,6 +841,7 @@ export class VoxelRenderer {
     if (traced) this.shadows.bind(t);
     gl.uniform1f(t.fogEnd, Math.min(4096, fogEnd));
     gl.uniform1f(t.time, time);
+    gl.uniform3f(t.breeze, wind?.x ?? 0, wind?.z ?? 0, time % 4096);
     gl.uniform1f(t.submerged, +submerged);
     const drawChunk = (m, start, count) => {
       gl.uniform3f(t.origin, m.cx * CHUNK_SIZE, 0, m.cz * CHUNK_SIZE);

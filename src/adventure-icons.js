@@ -2,6 +2,38 @@
 export function adventureIcon({ boat, aircraft, action, color }) {
   const path = (fill, d) => '<path fill="' + fill + '" d="' + d + '"/>';
   if (boat) {
+    if (boat === 'sailboat')
+      return (
+        path('#334d66', 'M2 22l8 2h20l-5 5H9z') +
+        path('#875f40', 'M17 3h1v20h-1z') +
+        path(color, 'M16 4v17H3z') +
+        path('#d89d77', 'M19 6l9 15h-9z')
+      );
+    if (boat === 'cruiser')
+      return (
+        path('#324f67', 'M1 18l9 2h21l-5 8H10z') +
+        path(color, 'M5 17l6-5h4l3-5h5l2 5h2l2 7H8z') +
+        path('#568090', 'M12 13h5l-1 3h-7zm7 0h6l1 3h-8zm0-5h3l1 3h-6z')
+      );
+    if (boat === 'speedboat')
+      return (
+        path(color, 'M1 18l12 2h18l-4 6H12l-8-4z') +
+        path('#f1dfbb', 'M3 17h8l5-2h3l1 2h8l3 2H12zM11 22h17l-1 1H14z') +
+        path('#79a0ac', 'M13 16l4-5h3v5z')
+      );
+    if (boat === 'pwc')
+      return (
+        path('#283a45', 'M2 20l12 2h16l-4 5H11z') +
+        path(color, 'M3 19l7-5h5l2 4h7l3-2 3 4-3 2H13z') +
+        path('#40535b', 'M9 14l2-2h3l4 4-2 1-4-3zm8 3h8l-2 2h-6z')
+      );
+    if (boat === 'airboat')
+      return (
+        path(color, 'M1 20l9 2h20l-2 4H9l-5-2z') +
+        path('#c7ad81', 'M11 17h5v6h-2v-4h-3z') +
+        path('#435346', 'M20 8l3-2h4l3 3v8l-3 3h-4l-3-3zm2 2v6l2 2h2l2-2v-6l-2-2h-2z') +
+        path('#9a7147', 'M23 9l3 1v3l1 4-3-1v-3z')
+      );
     const motor = !['kayak', 'rowboat'].includes(boat);
     const hull = boat === 'kayak' ? 'M1 18l10-4h11l9 2-9 6H8z' : 'M2 14l8 4h21l-5 8H10l-6-5z';
     return (
@@ -13,6 +45,26 @@ export function adventureIcon({ boat, aircraft, action, color }) {
     );
   }
   if (aircraft) {
+    if (aircraft === 'jet')
+      return (
+        path(color, 'M16 1l3 8v4l11 9v3l-10-3 4 6-1 2-6-3h-2l-6 3-1-2 4-6-10 3v-3l11-9V9z') +
+        path('#384854', 'M16 7l1.5 4v4L16 17l-1.5-2v-4zM13 22l-2 5 3-2zm6 0l2 5-3-2z') +
+        path('#c89d7b', 'M14 26h4l-1 3h-2z')
+      );
+    if (aircraft === 'mustang')
+      return (
+        path(color, 'M15 5h3l1 4v4l10 4v4l-11-2-1 5 4 3v2l-5-1-6 1v-2l4-3-1-5-11 2v-4l11-4V9z') +
+        path('#ab4540', 'M15 3h3v4h-3zm-1 20h4l-1 5h-2z') +
+        path('#354d59', 'M15 10h3v5h-3zM8 3h16v1H8z') +
+        path('#ede9da', 'M5 17l3-1v3l-3 1zm19 0h3v2h-3z')
+      );
+    if (aircraft === 'fortress')
+      return (
+        path(color, 'M15 2h2l2 4v7l11 4v4l-12-3-1 7 5 2v2l-6-1-6 1v-2l5-2-1-7-12 3v-4l11-4V6z') +
+        path('#c4bc98', 'M5 13h2v5H5zm5-3h2v7h-2zm10 0h2v7h-2zm5 3h2v5h-2z') +
+        path('#3e4d43', 'M3 13h6v1H3zm5-3h6v1H8zm10 0h6v1h-6zm5 3h6v1h-6z') +
+        path('#a7c2c6', 'M15 5h2l1 3h-4z')
+      );
     const wing =
       aircraft === 'trainer'
         ? 'M8 9h15v3H11zM13 12h2l-2 7h-1z'
@@ -26,6 +78,8 @@ export function adventureIcon({ boat, aircraft, action, color }) {
       path('#4e5653', 'M27 10h2v15h-2zM9 22h3v4H9zm10-1h3v4h-3z')
     );
   }
+  if (action === 'arrow')
+    return '<path fill="none" stroke="#97693e" stroke-width="3" d="M4 27Q6 9 26 4"/><path fill="none" stroke="#dfd3b0" d="m4 27 22-23"/><path fill="none" stroke="#6b543c" stroke-width="2" d="m7 24 18-18"/><path fill="#7e9093" d="m21 6 7-3-3 7z"/>';
   if (action === 'fire')
     return (
       path('#eb7135', 'M6 24v-7l5 2 3-14 5 8 4-5 3 12-2 6-6 4h-7z') +

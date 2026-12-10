@@ -3,7 +3,7 @@ import { materialIcon } from './material-icon.js';
 
 export { isEquippable };
 export const EQUIPPABLE_MATERIALS = Object.freeze(MATERIALS.filter((m) => isEquippable(m.id)));
-const groups = {
+export const groups = {
   Terrain: [
     BLOCK.GRASS,
     BLOCK.DIRT,
@@ -24,7 +24,13 @@ const groups = {
     BLOCK.MOSS,
     BLOCK.OBSIDIAN,
   ],
-  Timber: [BLOCK.WOOD, BLOCK.PLANKS, BLOCK.BIRCH_WOOD, BLOCK.WALNUT_PLANKS],
+  Timber: [
+    BLOCK.WOOD,
+    BLOCK.PLANKS,
+    BLOCK.BIRCH_WOOD,
+    BLOCK.WALNUT_PLANKS,
+    ...EQUIPPABLE_MATERIALS.filter((m) => ['bark', 'birch'].includes(m.texture)).map((m) => m.id),
+  ],
   Workshop: [
     BLOCK.BRICK,
     BLOCK.COBBLE,
@@ -39,7 +45,16 @@ const groups = {
     BLOCK.GLASS,
     BLOCK.GLASS_PANE,
   ],
-  Furniture: [BLOCK.ANVIL, BLOCK.PRIVY, BLOCK.FURNACE, BLOCK.CHAIR, BLOCK.TABLE],
+  Railway: EQUIPPABLE_MATERIALS.filter((m) => m.rail || m.cart).map((m) => m.id),
+  Furniture: [
+    BLOCK.FENCE,
+    BLOCK.SIGN,
+    BLOCK.ANVIL,
+    BLOCK.PRIVY,
+    BLOCK.FURNACE,
+    BLOCK.CHAIR,
+    BLOCK.TABLE,
+  ],
   Lighting: [
     BLOCK.TORCH,
     BLOCK.CAMPFIRE,
@@ -49,16 +64,36 @@ const groups = {
     BLOCK.BEACON,
   ],
   Paving: [BLOCK.ASPHALT, BLOCK.CONCRETE, BLOCK.WHITE_PAINT, BLOCK.YELLOW_PAINT],
-  Tools: [BLOCK.WATER, BLOCK.LAVA, BLOCK.TNT, BLOCK.FIRE, BLOCK.FRAG_GRENADE,
-    BLOCK.INCENDIARY_GRENADE, BLOCK.RPG, BLOCK.DYNAMITE,
-    BLOCK.SPAWN_CAT, BLOCK.SPAWN_DOG, BLOCK.SPAWN_SHEEP],
+  Tools: [
+    BLOCK.WATER,
+    BLOCK.LAVA,
+    BLOCK.TNT,
+    BLOCK.FIRE,
+    BLOCK.FRAG_GRENADE,
+    BLOCK.INCENDIARY_GRENADE,
+    BLOCK.RPG,
+    BLOCK.DYNAMITE,
+    BLOCK.BOW,
+  ],
   Wildlife: EQUIPPABLE_MATERIALS.filter((m) => m.species).map((m) => m.id),
   Boats: EQUIPPABLE_MATERIALS.filter((m) => m.boat).map((m) => m.id),
   Aircraft: EQUIPPABLE_MATERIALS.filter((m) => m.aircraft).map((m) => m.id),
   Plants: [
-    BLOCK.LEAVES, BLOCK.FERN, BLOCK.FLOWER, BLOCK.SCRUB,
-    BLOCK.MEADOW_TURF, BLOCK.PINE_DUFF, BLOCK.WILLOW_FOLIAGE, BLOCK.HEATHER,
-    BLOCK.LUPINE, BLOCK.POPPY, BLOCK.CATTAILS, BLOCK.PINE_SAPLING,
+    BLOCK.LEAVES,
+    BLOCK.FERN,
+    BLOCK.FLOWER,
+    BLOCK.SCRUB,
+    BLOCK.MEADOW_TURF,
+    BLOCK.PINE_DUFF,
+    BLOCK.WILLOW_FOLIAGE,
+    BLOCK.HEATHER,
+    BLOCK.LUPINE,
+    BLOCK.POPPY,
+    BLOCK.CATTAILS,
+    BLOCK.PINE_SAPLING,
+    ...EQUIPPABLE_MATERIALS.filter((m) => m.flora || ['leaf', 'needles'].includes(m.texture)).map(
+      (m) => m.id,
+    ),
   ],
 };
 

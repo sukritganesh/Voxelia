@@ -349,27 +349,55 @@ export function buildMesh(store, cx, cz) {
               signals.push([cx * N + x + 0.5, y + lift, cz * N + z + 0.5, id]);
             }
             shades.fill(1);
-            for (const { material, lo, hi } of fixtureBoxes(id)) {
+            for (const { material, lo, hi, vertices } of fixtureBoxes(
+              id,
+              store,
+              cx * N + x,
+              y,
+              cz * N + z,
+            )) {
               for (let face = 0; face < 6; face++) {
                 // Hide shared edges between coplanar panels in adjacent cells.
                 const axis = MATERIALS[id].thinAxis;
-                if (axis !== undefined && Math.floor(face / 2) !== axis &&
-                    halo[cell + NORMAL_OFFSETS[face]] === id) continue;
-                const corners = FACES[face][1].map((p) => p.map((n, i) => (n ? hi[i] : lo[i])));
+                if (
+                  axis !== undefined &&
+                  Math.floor(face / 2) !== axis &&
+                  halo[cell + NORMAL_OFFSETS[face]] === id
+                )
+                  continue;
+                const corners = FACES[face][1].map((p) =>
+                  vertices
+                    ? vertices[p[0] + 2 * p[1] + 4 * p[2]]
+                    : p.map((n, i) => (n ? hi[i] : lo[i])),
+                );
                 // Keep a consistent texel size on chair legs, flues, and narrow rails.
                 const uv = corners.map((p) => [
                   face < 2 ? p[2] : p[0],
                   face === 2 || face === 3 ? p[2] : p[1],
                 ]);
                 const buffer = material === BLOCK.GLASS ? glass : output;
+                if (MATERIALS[id].sway)
+                  corners.forEach((p, i) => {
+                    shades[i] = -1 - p[1];
+                  });
                 appendQuad(buffer, corners, x, y, z, face, material, shades, uv);
               }
+            }
+            if (MATERIALS[id].sign && store.signs) {
+              const key = store.key(cx * N + x, y, cz * N + z);
+              for (const face of store.signs.faces(key, MATERIALS[id]))
+                appendQuad(output, face, x, y, z, 4, BLOCK.SIGN_INK, shades);
             }
             continue;
           }
           if (plants.has(id)) {
             shades.fill(1);
-            for (const quad of PLANT_QUADS) appendQuad(output, quad, x, y, z, 6, id, shades);
+            for (const quad of PLANT_QUADS) {
+              quad.forEach((p, i) => {
+                shades[i] = -1 - p[1];
+              });
+              appendQuad(output, quad, x, y, z, 6, id, shades);
+            }
             continue;
           }
           const fluid = fluidInfo(id);
