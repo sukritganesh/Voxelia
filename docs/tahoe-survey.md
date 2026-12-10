@@ -19,7 +19,8 @@ The survey uses **WGS84 / UTM zone 10N**. At the survey origin, easting is 754,0
 
 Across the Sierra divide, the southwest corner includes a canyon draining away from Tahoe. Its lowest source elevation is 1,098 m. Fitting that canyon together with Freel Peak into the 2,048 m world height requires compressing elevations below 1,460 m in that corner. The lowest terrain there appears at about 1,347 m. This affects 16,803 regional grid samples (0.45%). The builder checks that all of those samples are outside the watershed. Zero mapped waterbody samples fall within the adjusted area. The lakebed and every land elevation inside the watershed retain their measured scale.
 
-Railings, roads, buildings and individual trees are outside the terrain surveys. The game chooses vegetation, bed material, exposed granite and snow from elevation and slope.
+Lake Tahoe Airport adds measured building exteriors and mapped pavement to the bare-earth terrain. [Airport reconstruction](lake-tahoe-airport.md)
+ The game chooses vegetation, bed material, exposed granite and snow from elevation and slope.
 
 The map samples about **498 km²** of open Lake Tahoe. Freel Peak’s waypoint is about 3,309 m, within 10 m of its published summit. At Emerald Bay the inset resolves dry island ground above water, with submerged lakebed just west of it. The survey tests also check that the lower Carson Valley stays dry and Fallen Leaf Lake has its own higher water surface.
 

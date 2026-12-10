@@ -1,3 +1,4 @@
+import { AIRFIELD_BLOCKS, AIRFIELD_MATERIALS } from './airfield-materials.js';
 import { FLUID_BLOCKS, FLUID_MATERIALS } from './fluid-catalog.js';
 import { WORKSHOP_BLOCKS, WORKSHOP_MATERIALS } from './workshop-catalog.js';
 import { OUTDOOR_BLOCKS, OUTDOOR_MATERIALS } from './outdoor-catalog.js';
@@ -49,6 +50,7 @@ export const BLOCK = Object.freeze({
   ...FLUID_BLOCKS,
   ...WORKSHOP_BLOCKS,
   ...OUTDOOR_BLOCKS,
+  ...AIRFIELD_BLOCKS,
 });
 
 function material(id, name, color, solid = true, object = false, transparent = false) {
@@ -90,6 +92,7 @@ export const MATERIALS = Object.freeze([
   ...FLUID_MATERIALS,
   ...WORKSHOP_MATERIALS,
   ...OUTDOOR_MATERIALS,
+  ...AIRFIELD_MATERIALS,
 ]);
 
 // Derived flow levels and companion cells belong to the world, never the palette.
@@ -274,7 +277,10 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
       const ex = clamp(tx, minX, maxX),
         ez = clamp(tz, minZ, maxZ);
       edgeDistance = Math.hypot(tx - ex, tz - ez);
-      if (edgeDistance === 0) return survey.sample(tx, tz);
+      if (edgeDistance === 0) {
+        const natural = survey.sample(tx, tz);
+        return survey.airport?.column(tx, tz, natural) ?? natural;
+      }
       if (edgeDistance < 1024) edge = survey.sample(ex, ez);
     }
     let channel;
@@ -360,7 +366,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
     const z = cellZ * TREE_GRID - treeGrid.shiftZ + 1 + ((roll >>> 12) % 5);
     const ground = getColumn(x, z);
     const snowForest = alpine && ground.surface === BLOCK.SNOW && ground.height < level + 45;
-    if (ground.surface !== BLOCK.GRASS && !snowForest) return null;
+    if (ground.clear || (ground.surface !== BLOCK.GRASS && !snowForest)) return null;
     const density = ground.biome === 'Forest' || snowForest ? 0.64 : 0.13;
     if (unit(treeGrid.lattice(key + 8, cellX, cellZ)) > density) return null;
     return {
@@ -382,6 +388,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
     const soil = new Uint8Array(CHUNK_AREA);
     const water = new Int16Array(CHUNK_AREA);
     const decor = new Map();
+    let cleared;
     let minGround = heightLimit,
       maxGround = 0,
       minWater = heightLimit,
@@ -391,7 +398,8 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
         const wx = x0 + x,
           wz = z0 + z;
         const index = z * CHUNK_SIZE + x;
-        const { height, surface, waterLevel } = getColumn(wx, wz);
+        const column = getColumn(wx, wz);
+        const { height, surface, waterLevel } = column;
         heights[index] = height;
         surfaces[index] = surface;
         soil[index] = 3 + (meterGrid.lattice(key + 6, wx, wz) & 1);
@@ -401,6 +409,23 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
         if (waterLevel > height) {
           minWater = Math.min(minWater, waterLevel);
           maxWater = Math.max(maxWater, waterLevel);
+        }
+        if (column.clear) {
+          (cleared ??= new Uint8Array(CHUNK_AREA))[index] = 1;
+          const place = (y, id) => {
+            const address = y * CHUNK_AREA + index;
+            decor.set(address, id);
+            maxGround = Math.max(maxGround, y);
+          };
+          if (column.fixture) place(height + 1, column.fixture);
+          const building = column.building;
+          if (building) {
+            for (let y = height + 1; y <= building.top; y++) {
+              const id = building.blockAt(y);
+              if (id) place(y, id);
+            }
+          }
+          continue;
         }
         const plant = meterGrid.lattice(key + 9, wx, wz) % 192;
         if (surface === BLOCK.GRASS && plant < 12) {
@@ -439,6 +464,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
       const lx = x - x0,
         lz = z - z0;
       if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE || y >= heightLimit) return;
+      if (cleared?.[lz * CHUNK_SIZE + lx]) return;
       const offset = y * CHUNK_AREA + lz * CHUNK_SIZE + lx;
       const previous = get(offset);
       if (
@@ -479,7 +505,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
     const bands = [[minGround, maxGround]];
     if (minWater <= maxWater) bands.push([minWater, maxWater]);
     const maxY = Math.max(maxGround, maxWater);
-    if (vast) return { get, bands, minY: minGround, maxY };
+    if (vast) return { get, bands, minY: minGround, maxY, cleared };
 
     // The v0.3 meshing and test APIs also allow direct indexed byte access.
     const data = new Uint8Array(LEGACY_HEIGHT * CHUNK_AREA);
@@ -487,6 +513,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
     data.maxY = maxY;
     data.minY = minGround;
     data.bands = bands;
+    data.cleared = cleared;
     return data;
   }
 
@@ -594,6 +621,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
     getSpawn,
     frame,
     preset,
+    airport: survey?.airport,
     height: heightLimit,
     seaLevel: level,
     inBounds: (x, y, z) => y >= 0 && y < heightLimit && frame.contains(x, z),

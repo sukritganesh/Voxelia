@@ -22,7 +22,7 @@ test('the packaged Tahoe survey aligns the lake, island, mountains and inland wa
     b = openColdSurvey(fromDisk);
   assert.equal(a, b);
   const { sample } = await a;
-  assert.equal(reads, 2);
+  assert.equal(reads, 3); // Two survey grids and the airport horizon model.
 
   // Basin floor, Fannette Island and water immediately west of the island.
   const deep = sample(4288, -11008);

@@ -144,6 +144,17 @@ export async function verifyAtlas(browser) {
       },
       [peakX, peakZ],
     );
+    await openAtlas();
+    await page.locator('button.map-entry').filter({ hasText: 'Lake Tahoe Airport' }).press('Enter');
+    await page.waitForFunction(
+      () => document.querySelector('.atlas-airport')?.naturalHeight === 2048,
+    );
+    await travel();
+    await page.waitForFunction(() => {
+      const hud = document.querySelector('#hud-position').textContent;
+      const y = Number(hud.match(/Y (\d+)/)?.[1]);
+      return hud.includes('X 6370 ') && hud.includes('Z 20870') && y > 560 && y < 585;
+    });
     const x = '49999999999999999996',
       z = '-49999999999999999996';
     await page.evaluate(

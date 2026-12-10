@@ -15,3 +15,15 @@ Waterbody outlines: USGS National Hydrography Dataset via Tahoe Regional
 Planning Agency. https://maps.trpa.org/server/rest/services/DataDownloader_SoilsandHydro/MapServer/29
 
 Voxelia resampled and combined these datasets and generated the relief map.
+
+Lake Tahoe Airport roof and foundation elevations: 2010 Lake Tahoe Basin LiDAR.
+https://doi.org/10.5069/G9PN93H2
+Runway measurements: FAA, Runways GIS and Lake Tahoe Airport diagram.
+https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/Runways_View/FeatureServer/0
+https://aeronav.faa.gov/d-tpp/2612/05416ad.pdf
+Airport pavement and building references: USDA NAIP California 2022 via CDFW;
+City of South Lake Tahoe Airport Master Plan, existing facilities and photographs.
+https://gis.wildlife.ca.gov/images/rest/services/Base_Remote_Sensing/NAIP_2022/ImageServer
+https://www.cityofslt.gov/DocumentCenter/View/5029/Airport-Master-Plan-Update---Phase-I-Report-Compressed
+https://www.cityofslt.gov/DocumentCenter/View/23688/LakeTahoeAirportMasterPlan_DISMND_2025-10-06
+Voxelia generated the editable scenery, map texture and distant models.

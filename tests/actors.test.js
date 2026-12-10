@@ -199,3 +199,52 @@ test('the surveyor tucks a leg in a jump, opens both arms in flight, and settles
   assert.ok(fly.spread > 0.8 && fly.lean < -0.55);
   assert.ok(fly.leftLeg < 0 && fly.rightLeg < 0);
 });
+
+test('natural wildlife stays off the airport footprint while manually placed animals can use pavement', () => {
+  const store = meadow();
+  store.terrain.airport = {};
+  const boundary = 104;
+  store.terrain.getColumn = (x) => ({ height: 10, clear: x >= boundary });
+  // Include both visually grassy graded land and actual tarmac in the cleared mask.
+  store.at = (x, y) => (y <= 10 ? (x > boundary + 4 ? BLOCK.ASPHALT : BLOCK.GRASS) : BLOCK.AIR);
+  const masks = new Map();
+  store.chunk = (cx) => {
+    if (!masks.has(cx)) {
+      const cleared = Uint8Array.from({ length: 256 }, (_, i) => +(cx * 16 + (i % 16) >= boundary));
+      masks.set(cx, { base: { cleared } });
+    }
+    return masks.get(cx);
+  };
+  const apron = { ...player, x: 240.5 };
+  const inland = new Wildlife(store, 'airfield', apron);
+  assert.equal(inland.animals.length, 0);
+  const pet = inland.spawn('cat', { x: 244, y: 11, z: 100 }, apron);
+  assert.ok(pet);
+  const loaded = new Wildlife(store, 'airfield', apron, inland.snapshot());
+  for (let n = 0; n < 200; n++) loaded.update(0.04, apron);
+  assert.deepEqual(
+    loaded.animals.map((a) => a.id),
+    [pet.id],
+  );
+  assert.ok(loaded.animals[0].travel > 0.1);
+
+  const border = new Wildlife(store, 'verge', player);
+  assert.equal(border.welcome.length, 3);
+  // Give one animal a direct route toward the graded strip and check every hoof stays off it.
+  Object.assign(border.welcome[0], {
+    x: 103.5,
+    z: 100,
+    yaw: Math.PI / 2,
+    heading: Math.PI / 2,
+    walk: true,
+    timer: 5,
+  });
+  for (let n = 0; n < 200; n++) {
+    border.update(0.04, player);
+    assert.ok(border.animals.every((a) => a.x + 0.37 < boundary));
+  }
+  const old = border.snapshot();
+  Object.assign(old.welcome[0], { x: boundary + 0.5, homeX: boundary + 0.5 });
+  const migrated = new Wildlife(store, 'verge', player, old);
+  assert.ok(migrated.welcome.length === 3 && migrated.welcome.every((a) => a.x + 0.37 < boundary));
+});

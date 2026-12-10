@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { TAHOE_BOUNDS } from './tahoe-terrain.js';
+import { AIRPORT_MAP, TAHOE_BOUNDS } from './tahoe-terrain.js';
 import { exactInteger, WORLD_EXTENT } from './world-coordinates.js';
 
 const min = -WORLD_EXTENT / 2n;
@@ -36,7 +36,7 @@ function scaleStep(target) {
 
 export function mountAtlasMap(host, { relief, position, onSelect }) {
   host.innerHTML = `<div class="atlas-mapfield">
-    ${relief ? '<img class="atlas-relief" src="./assets/tahoe/overview.webp" alt="Shaded relief of Lake Tahoe and its lakebed" draggable="false">' : ''}
+    ${relief ? '<img class="atlas-relief" src="./assets/tahoe/overview.webp" alt="Shaded relief of Lake Tahoe and its lakebed" draggable="false"><img class="atlas-relief atlas-airport" src="./assets/tahoe/airport-surface.webp" alt="" draggable="false">' : ''}
     <button type="button" class="atlas-pick" aria-describedby="atlas-map-help"></button>
     <div class="atlas-markers"></div><span class="atlas-target" hidden></span>
     <span class="atlas-north" aria-label="North is up">↑ N</span>
@@ -49,7 +49,7 @@ export function mountAtlasMap(host, { relief, position, onSelect }) {
     <div class="atlas-map-foot"><span>${relief ? 'Basin relief' : 'Coordinate grid'}</span><span id="atlas-map-help">Drag to pan · Scroll to zoom · Arrows to pan</span></div>`;
   const field = host.querySelector('.atlas-mapfield'),
     pick = field.querySelector('.atlas-pick');
-  const image = field.querySelector('img'),
+  const reliefImages = field.querySelectorAll('.atlas-relief'),
     markers = field.querySelector('.atlas-markers');
   const target = field.querySelector('.atlas-target'),
     bar = field.querySelector('.atlas-scale');
@@ -105,10 +105,13 @@ export function mountAtlasMap(host, { relief, position, onSelect }) {
       x: w / 2 + Number(BigInt(x) - center.x) / scale,
       z: h / 2 + Number(BigInt(z) - center.z) / scale,
     });
-    if (image) {
-      const p = project(bounds.minX, bounds.minZ);
-      const width = (bounds.maxX - bounds.minX) / scale,
-        height = (bounds.maxZ - bounds.minZ) / scale;
+    for (const [i, image] of reliefImages.entries()) {
+      const area = i
+        ? AIRPORT_MAP
+        : { ...bounds, width: bounds.maxX - bounds.minX, height: bounds.maxZ - bounds.minZ };
+      const p = project(area.minX, area.minZ);
+      const width = area.width / scale,
+        height = area.height / scale;
       image.hidden = p.x + width < 0 || p.z + height < 0 || p.x > w || p.z > h;
       if (!image.hidden) {
         image.style.width = `${width}px`;

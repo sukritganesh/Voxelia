@@ -4,6 +4,8 @@ import { BLOCK } from './terrain.js';
 export const TAHOE_DATUM = 1340;
 export const TAHOE_SEA_LEVEL = 1898 - TAHOE_DATUM;
 export const TAHOE_BOUNDS = Object.freeze({ minX: -24576, maxX: 24576, minZ: -32768, maxZ: 45056 });
+// Shared projected extent of the airport's close-up atlas layer and horizon texture.
+export const AIRPORT_MAP = Object.freeze({ minX: 5600, minZ: 19136, width: 1536, height: 3072 });
 
 export const TAHOE_LANDMARKS = Object.freeze(
   [
@@ -13,12 +15,22 @@ export const TAHOE_LANDMARKS = Object.freeze(
     { id: 'mount-rose', name: 'Mount Rose', x: 11615, z: -29459, lookX: -0.39, lookZ: 0.92 },
     { id: 'freel-peak', name: 'Freel Peak', x: 14976, z: 24464, lookX: -0.5221, lookZ: -0.8529 },
     { id: 'meiss-lake', name: 'Meiss Lake', x: 5805, z: 38302, lookX: -0.9921, lookZ: 0.1253 },
+    {
+      id: 'lake-tahoe-airport',
+      name: 'Lake Tahoe Airport',
+      x: 6370,
+      z: 20870,
+      lookX: -0.983,
+      lookZ: -0.182,
+      pitch: 0.075,
+    },
   ].map(Object.freeze),
 );
 
 const region = { name: 'basin', minX: -24576, minZ: -32768, step: 32, width: 1537, height: 2433 };
 const emerald = { name: 'emerald', minX: -4608, minZ: 12544, step: 4, width: 1025, height: 769 };
 let surveyPromise;
+let reliefPromise;
 let grids;
 
 async function readGrid(layout, fetcher) {
@@ -50,12 +62,28 @@ async function readGrid(layout, fetcher) {
 
 // Procedural worlds never load these rasters. Concurrent opens share one decode;
 // a failed fetch leaves the launcher's retry path available.
-export function loadTahoeSurvey(fetcher = fetch) {
-  surveyPromise ??= Promise.all([readGrid(region, fetcher), readGrid(emerald, fetcher)])
+export function loadTahoeRelief(fetcher = fetch) {
+  reliefPromise ??= Promise.all([readGrid(region, fetcher), readGrid(emerald, fetcher)])
     .then((loaded) => {
       grids = loaded;
+      return sampleTahoe;
+    })
+    .catch((error) => {
+      reliefPromise = undefined;
+      throw error;
+    });
+  return reliefPromise;
+}
+
+export function loadTahoeSurvey(fetcher = fetch) {
+  surveyPromise ??= Promise.all([
+    loadTahoeRelief(fetcher),
+    import('./tahoe-airport.js').then((module) => module.loadAirport(fetcher)),
+  ])
+    .then(([sample, airport]) => {
       return {
-        sample: sampleTahoe,
+        sample,
+        airport,
         seaLevel: TAHOE_SEA_LEVEL,
         spawn: TAHOE_LANDMARKS[0],
         bounds: TAHOE_BOUNDS,

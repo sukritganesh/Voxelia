@@ -1,8 +1,9 @@
 import { BLOCK, MATERIALS } from './terrain.js';
-import { TAHOE_BOUNDS } from './tahoe-terrain.js';
+import { AIRPORT_MAP, TAHOE_BOUNDS } from './tahoe-terrain.js';
 
 // Both images are diffuse relief derived from the local elevation and water
 // rasters. They follow the same projected metre coordinates as the voxel grid.
+const textureUnits = [1, 2, 4];
 const maps = [
   {
     name: 'basin',
@@ -12,9 +13,10 @@ const maps = [
     height: TAHOE_BOUNDS.maxZ - TAHOE_BOUNDS.minZ,
   },
   { name: 'emerald', minX: -4608, minZ: 12544, width: 4096, height: 3072 },
+  { name: 'airport', ...AIRPORT_MAP },
 ];
 
-export const surveyVaryings = 'varying FRAG_PREC vec2 basinUV, emeraldUV;';
+export const surveyVaryings = 'varying FRAG_PREC vec2 basinUV, emeraldUV, airportUV;';
 export const surveyVertexUniforms = 'uniform vec2 surveyOrigin;';
 export const surveyProjection = maps
   .map(
@@ -24,7 +26,8 @@ export const surveyProjection = maps
   .join('\n');
 
 export const surveyFragmentUniforms = `
-uniform sampler2D basinMap, emeraldMap;
+uniform sampler2D basinMap, emeraldMap, airportMap;
+uniform float airportReady;
 uniform vec2 mapReady;
 bool insideMap(vec2 uv) { return all(greaterThanEqual(uv,vec2(0.))) && all(lessThanEqual(uv,vec2(1.))); }
 `;
@@ -36,11 +39,16 @@ export const surveyColor = `
       surface=mix(surface,texture2D(emeraldMap,emeraldUV).rgb,smoothstep(0.,96.,min(border.x,border.y)));
     }
   }
+  if (airportReady>.5 && insideMap(airportUV)) {
+    vec4 field=texture2D(airportMap,airportUV);
+    surface=mix(surface,field.rgb,field.a);
+  }
 `;
 
 export class TahoeSurfaceMaps {
   constructor(gl) {
     this.gl = gl;
+    const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
     this.textures = maps.map((map, i) => {
       const handle = gl.createTexture();
       this.bind(i, handle);
@@ -48,24 +56,42 @@ export class TahoeSurfaceMaps {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3));
+      const format = map.name === 'airport' ? gl.RGBA : gl.RGB;
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        format,
+        1,
+        1,
+        0,
+        format,
+        gl.UNSIGNED_BYTE,
+        new Uint8Array(format === gl.RGBA ? 4 : 3),
+      );
       const image = new Image();
       const state = { handle, image, ready: false };
       image.onload = () => {
         state.image = null;
         const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
         let pixels = image;
-        if (image.width > limit) {
+        if (Math.max(image.width, image.height) > limit) {
           const reduced = document.createElement('canvas');
-          reduced.width = reduced.height = 2 ** Math.floor(Math.log2(limit));
+          const ratio = 2 ** Math.floor(Math.log2(limit / Math.max(image.width, image.height)));
+          reduced.width = Math.max(1, image.width * ratio);
+          reduced.height = Math.max(1, image.height * ratio);
           const context = reduced.getContext('2d');
           if (!context) return;
           context.drawImage(image, 0, 0, reduced.width, reduced.height);
           pixels = reduced;
         }
         this.bind(i, handle);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, pixels);
+        gl.texImage2D(gl.TEXTURE_2D, 0, format, format, gl.UNSIGNED_BYTE, pixels);
         gl.generateMipmap(gl.TEXTURE_2D);
+        if (anisotropy && map.name === 'airport') {
+          // Keep diagonal centre lines readable when looking along the runway.
+          const level = Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
+          gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, level);
+        }
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
         state.ready = true;
         gl.activeTexture(gl.TEXTURE0);
@@ -77,7 +103,7 @@ export class TahoeSurfaceMaps {
   }
 
   bind(i, handle) {
-    this.gl.activeTexture(this.gl.TEXTURE1 + i);
+    this.gl.activeTexture(this.gl.TEXTURE0 + textureUnits[i]);
     this.gl.bindTexture(this.gl.TEXTURE_2D, handle);
   }
 
@@ -89,6 +115,8 @@ export class TahoeSurfaceMaps {
     for (const [i, map] of this.textures.entries()) this.bind(i, map.handle);
     gl.uniform1i(program.basinMap, 1);
     gl.uniform1i(program.emeraldMap, 2);
+    gl.uniform1i(program.airportMap, 4);
+    gl.uniform1f(program.airportReady, +(active && this.textures[2].ready));
     gl.uniform2f(
       program.mapReady,
       +(active && this.textures[0].ready),

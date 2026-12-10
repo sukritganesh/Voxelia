@@ -1,3 +1,4 @@
+import { overlapsPanel } from './airfield-materials.js';
 import { MATERIALS, WORLD_HEIGHT, WORLD_SIZE } from './terrain.js';
 
 export function viewBasis(yaw, pitch) {
@@ -23,7 +24,11 @@ function cameraFits(store, x, y, z) {
   for (let cy = Math.floor(y - radius); cy <= Math.floor(y + radius); cy++) {
     for (let cz = Math.floor(z - radius); cz <= Math.floor(z + radius); cz++) {
       for (let cx = Math.floor(x - radius); cx <= Math.floor(x + radius); cx++) {
-        if (MATERIALS[store.at(cx, cy, cz)].solid) return false;
+        const material = MATERIALS[store.at(cx, cy, cz)];
+        if (
+          material.solid &&
+          overlapsPanel(material, x - cx, z - cz, radius, y - cy - radius, y - cy + radius)
+        ) return false;
       }
     }
   }

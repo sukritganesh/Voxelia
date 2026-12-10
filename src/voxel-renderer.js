@@ -1,5 +1,7 @@
 import { BLOCK, MATERIALS, WORLD_SIZE, CHUNK_SIZE, SEA_LEVEL } from './terrain.js';
+import { AirportHorizon, LiveChunkCoverage, liveCoverageGLSL } from './airport-horizon.js';
 import { buildMesh } from './voxel-mesh.js';
+import { fixtureBoxes } from './workshop.js';
 import {
   buildSurveyMesh,
   surveyInView,
@@ -13,6 +15,7 @@ import {
 import { ShadowVolume, shadowGLSL } from './voxel-shadows.js';
 import { materialPatterns } from './material-patterns.js';
 import { LampField, lampGLSL } from './lamp-light.js';
+import { AirfieldSignals, beaconGLSL } from './airfield-signals.js';
 import { lightAt } from './world-clock.js';
 export { viewBasis } from './camera.js';
 
@@ -63,12 +66,19 @@ attribute vec3 pos;
 attribute vec2 uv;
 attribute float face, material, shade;
 uniform vec3 origin;
+uniform FRAG_PREC vec2 beaconAxis;
 ${CAMERA}
 varying FRAG_PREC vec2 tile;
 varying FRAG_PREC vec3 world, offset;
 varying FRAG_PREC float side, kind, ao;
 void main() {
   vec3 position = pos + origin;
+  if (material == ${BLOCK.BEACON_WHITE}. || material == ${BLOCK.BEACON_GREEN}.) {
+    vec2 pivot = floor(pos.xz) + .5;
+    vec2 d = pos.xz - pivot;
+    position.xz = origin.xz + pivot + vec2(dot(d,vec2(beaconAxis.x,-beaconAxis.y)),
+                                           dot(d,beaconAxis.yx));
+  }
   offset = position - eye;
   #ifdef LIMITED_FRAGMENT_PRECISION
   world = pos + mod(origin, 64.);
@@ -112,7 +122,16 @@ vec3 terrainTint() {
     mix(vec3(1.),vec3(1.,.83,.73),skyLevels.y);
 }`;
 const DEFAULT_LIGHTING = lightAt(840);
-const localUniforms = ['lampMap', 'lampOrigin', 'beamOrigin', 'beamDirection'];
+const localUniforms = [
+  'lampMap',
+  'lampOrigin',
+  'beamOrigin',
+  'beamDirection',
+  'beaconA',
+  'beaconB',
+  'beaconAxis',
+  'beaconLimits',
+];
 const emissiveIds =
   MATERIALS.filter((m) => m.emissive)
     .map((m) => 'id == ' + m.id)
@@ -125,6 +144,7 @@ varying FRAG_PREC float side, kind, ao;
 uniform float time, submerged, fogEnd;
 ${CLOCK_LIGHT}
 ${lampGLSL}
+${beaconGLSL}
 ${traced ? shadowGLSL : ''}
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx)*.1031);
@@ -242,7 +262,7 @@ void main() {
   ${traced ? 'if (direct > 0.) direct *= skyVisibility(world,sunlight); else if (moon > 0.) moon *= skyVisibility(world,-sunlight);' : ''}
   vec3 sunshine = mix(vec3(.69,.55,.38), vec3(.92,.47,.22), skyLevels.y);
   vec3 light = ambientLight() * (.87 + .12*normal.y) + direct * sunshine;
-  light += vec3(.13,.21,.34)*moon + localLight(offset, normal);
+  light += vec3(.13,.21,.34)*moon + localLight(offset, normal) + beaconLight(offset);
   color *= mix(light, vec3(1.), emission) * (1. + pattern + variation*.054) * mix(.77,1.,ao);
   float fog = smoothstep(30.,fogEnd,distanceToEye)*.92;
   vec3 haze = horizonColor();
@@ -250,7 +270,16 @@ void main() {
     fog = max(fog,smoothstep(1.,20.,distanceToEye));
     haze = ambientWater();
   }
-  gl_FragColor = vec4(mix(color, haze, fog), 1.);
+  float alpha = 1.;
+  if (id == ${BLOCK.GLASS}) {
+    vec2 edge = min(tile,1.-tile);
+    float rim = 1.-smoothstep(.012,.033,min(edge.x,edge.y));
+    float glancing = pow(1.-abs(dot(normal,normalize(offset))),3.);
+    float sheen = .12*(1.-smoothstep(.006,.024,abs(.63*tile.x-tile.y+.18)));
+    alpha = .14 + .25*glancing + .55*rim + sheen;
+    color = mix(vec3(.53,.75,.79),vec3(.27,.34,.35),rim) * light;
+  }
+  gl_FragColor = vec4(mix(color, haze, fog), alpha);
 }`;
 
 const skyVertex = `attribute vec2 pos; varying FRAG_PREC vec2 screen; void main() {screen=pos; gl_Position=vec4(pos,1.,1.);}`;
@@ -322,11 +351,15 @@ precision mediump float;
 varying mediump vec3 color;
 varying mediump vec3 offset;
 uniform float submerged, innerRadius, fogEnd;
-${tahoe ? surveyVaryings + surveyFragmentUniforms : ''}
+${tahoe ? surveyVaryings + surveyFragmentUniforms + liveCoverageGLSL : ''}
 ${CLOCK_LIGHT}
 void main() {
   float dist=length(offset);
-  if (length(offset.xz)<innerRadius/1024.) discard;
+  ${
+    tahoe
+      ? 'if (airportReady>.5 && insideMap(airportUV)) { if(liveSurface(offset)) discard; } else if(dist<innerRadius/1024.) discard;'
+      : 'if(dist<innerRadius/1024.) discard;'
+  }
   vec3 haze=horizonColor();
   float fog=smoothstep(.0293,fogEnd,dist)*.92;
   vec3 surface=color;
@@ -407,6 +440,7 @@ varying FRAG_PREC vec3 color, offset;
 uniform float submerged, fogEnd;
 ${CLOCK_LIGHT}
 ${lampGLSL}
+${beaconGLSL}
 ${traced ? 'uniform highp vec3 eye;\n' + shadowGLSL : ''}
 void main() {
   float dist = length(offset);
@@ -415,10 +449,11 @@ void main() {
   if (submerged>.5) { fog=max(fog,smoothstep(1.,20.,dist)); haze=ambientWater(); }
   vec3 lit = color * (terrainTint() + vec3(.035,.07,.12)*smoothstep(.02,.32,-sunlight.y));
   ${traced ? 'if (sunlight.y > .01) lit *= mix(vec3(.66,.72,.80),vec3(1.05,1.02,.97),skyVisibility(offset+eye,sunlight));' : ''}
-  lit += color * localLight(offset, vec3(0.,0.,0.));
+  lit += color * (localLight(offset, vec3(0.,0.,0.)) + beaconLight(offset));
   gl_FragColor=vec4(mix(lit,haze,fog),1.);
 }`;
-const lineVertex = `attribute vec3 pos; uniform vec3 origin; ${CAMERA} void main(){gl_Position=project(origin+(pos-.5)*1.006+.5);}`;
+const lineVertex = `attribute vec3 pos; uniform vec3 origin, extent; ${CAMERA}
+void main(){gl_Position=project(origin+pos*extent+(pos-.5)*.006);}`;
 const lineFragment = `precision mediump float; void main(){gl_FragColor=vec4(1.,.89,.56,.94);}`;
 
 function createProgram(gl, vs, fs, attributes, uniforms) {
@@ -498,6 +533,7 @@ export class VoxelRenderer {
     this.store = store;
     this.meshes = new Map();
     this.lamps = new LampField(gl);
+    this.signals = new AirfieldSignals(gl, CAMERA, createProgram);
     const tahoe = store.terrain.preset === 'tahoe';
     this.queue = [];
     this.center = '';
@@ -531,7 +567,13 @@ export class VoxelRenderer {
     this.actor = this.actorProgram(false);
     this.actorData = gl.createBuffer();
     this.sky = createProgram(gl, skyVertex, skyFragment, ['pos'], [...camera, 'time', 'submerged']);
-    this.line = createProgram(gl, lineVertex, lineFragment, ['pos'], [...camera, 'origin']);
+    this.line = createProgram(
+      gl,
+      lineVertex,
+      lineFragment,
+      ['pos'],
+      [...camera, 'origin', 'extent'],
+    );
     this.distant = createProgram(
       gl,
       distantVertex(tahoe),
@@ -545,10 +587,16 @@ export class VoxelRenderer {
         'surveyOrigin',
         'basinMap',
         'emeraldMap',
+        'airportMap',
+        'airportReady',
+        'chunkMask',
+        'eyeInChunk',
         'mapReady',
       ],
     );
     this.landscape = null;
+    this.coverage = tahoe ? new LiveChunkCoverage(gl) : null;
+    this.airportHorizon = tahoe ? new AirportHorizon(gl, createProgram, CAMERA, CLOCK_LIGHT) : null;
     this.surveyMaps = tahoe ? new TahoeSurfaceMaps(gl) : null;
     this.skyData = makeBuffer(gl, new Float32Array([-1, -1, 3, -1, -1, 3]));
     this.lineData = makeBuffer(gl, lineVertices());
@@ -584,6 +632,7 @@ export class VoxelRenderer {
 
   invalidate(x, z, relight = true) {
     if (relight) this.lamps.invalidate(x, z);
+    this.signals.tick = undefined;
     if (this.shadows) this.shadows.dirty = true;
     const cx = Math.floor(x / CHUNK_SIZE),
       cz = Math.floor(z / CHUNK_SIZE);
@@ -641,7 +690,8 @@ export class VoxelRenderer {
       };
     }
     const center = cx + ',' + cz;
-    if (center !== this.center) {
+    const centerChanged = center !== this.center;
+    if (centerChanged) {
       this.center = center;
       this.queue = [];
       for (const [key, mesh] of this.meshes)
@@ -680,9 +730,12 @@ export class VoxelRenderer {
         ...chunk,
         buffer: makeBuffer(this.gl, data),
         count: data.length / 8,
+        glassStart: data.glassStart ?? data.length / 8,
+        signals: data.signals,
       });
       added++;
     }
+    if (added || centerChanged) this.meshRevision = (this.meshRevision ?? 0) + 1;
   }
 
   draw(
@@ -710,6 +763,7 @@ export class VoxelRenderer {
     }
     gl.viewport(0, 0, w, h);
     this.stream(eye, basis.forward);
+    this.signals.update(this.meshes, eye, time, this.store);
     this.lamps.update(this.store, eye);
     if (traced) this.shadows.update(this.store, eye);
     const setup = (p) => {
@@ -724,6 +778,7 @@ export class VoxelRenderer {
     };
     const bindLocalLight = (p) => {
       this.lamps.bind(p, eye);
+      this.signals.bind(p, eye);
       if (beam) {
         gl.uniform4f(
           p.beamOrigin,
@@ -752,6 +807,8 @@ export class VoxelRenderer {
     gl.enable(gl.DEPTH_TEST);
     const far = this.distant;
     setup(far);
+    const bindCoverage = (p) => this.coverage?.apply(p, this.meshes, this.meshRevision, eye);
+    bindCoverage(far);
     this.surveyMaps?.apply(far, this.store.terrain.frame, !!this.landscape.elements);
     gl.uniform1f(far.submerged, +submerged);
     gl.uniform1f(far.innerRadius, (profile.radius - 2) * CHUNK_SIZE);
@@ -766,6 +823,7 @@ export class VoxelRenderer {
     } else gl.drawArrays(gl.TRIANGLES, 0, this.landscape.count);
     gl.disableVertexAttribArray(far.pos);
     gl.disableVertexAttribArray(far.tint);
+    if (!submerged) this.airportHorizon?.draw(this.store.terrain, eye, time, setup, bindCoverage);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     const t = traced ? this.tracedTerrain : this.terrain;
     setup(t);
@@ -774,24 +832,28 @@ export class VoxelRenderer {
     gl.uniform1f(t.fogEnd, Math.min(4096, fogEnd));
     gl.uniform1f(t.time, time);
     gl.uniform1f(t.submerged, +submerged);
-    for (const m of this.meshes.values()) {
-      if (!m.count) continue;
-      const ox = m.cx * CHUNK_SIZE,
-        oz = m.cz * CHUNK_SIZE;
-      const dx = ox + CHUNK_SIZE / 2 - eye[0],
-        dz = oz + CHUNK_SIZE / 2 - eye[2];
-      if (Math.abs(basis.forward[1]) < 0.45 && dx * basis.forward[0] + dz * basis.forward[2] < -18)
-        continue;
-      gl.uniform3f(t.origin, ox, 0, oz);
+    const drawChunk = (m, start, count) => {
+      gl.uniform3f(t.origin, m.cx * CHUNK_SIZE, 0, m.cz * CHUNK_SIZE);
       gl.bindBuffer(gl.ARRAY_BUFFER, m.buffer);
       bind(t.pos, 3, 32, 0);
       bind(t.uv, 2, 32, 12);
       bind(t.face, 1, 32, 20);
       bind(t.material, 1, 32, 24);
       bind(t.shade, 1, 32, 28);
-      gl.drawArrays(gl.TRIANGLES, 0, m.count);
+      gl.drawArrays(gl.TRIANGLES, start, count);
+    };
+    const glazing = [];
+    const attrs = [t.pos, t.uv, t.face, t.material, t.shade];
+    for (const m of this.meshes.values()) {
+      if (!m.count) continue;
+      const dx = (m.cx + 0.5) * CHUNK_SIZE - eye[0],
+        dz = (m.cz + 0.5) * CHUNK_SIZE - eye[2];
+      if (Math.abs(basis.forward[1]) < 0.45 && dx * basis.forward[0] + dz * basis.forward[2] < -18)
+        continue;
+      if (m.glassStart) drawChunk(m, 0, m.glassStart);
+      if (m.count > m.glassStart) glazing.push({ m, distance: dx * dx + dz * dz });
     }
-    for (const a of [t.pos, t.uv, t.face, t.material, t.shade]) gl.disableVertexAttribArray(a);
+    for (const a of attrs) gl.disableVertexAttribArray(a);
     if (actorVertices?.length) {
       const actor = traced ? this.tracedActor : this.actor;
       setup(actor);
@@ -807,9 +869,30 @@ export class VoxelRenderer {
       gl.disableVertexAttribArray(actor.pos);
       gl.disableVertexAttribArray(actor.tint);
     }
+    this.signals.draw(setup, lighting.daylight);
+    if (glazing.length) {
+      setup(t);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.enable(gl.CULL_FACE);
+      glazing.sort((a, b) => b.distance - a.distance);
+      for (const { m } of glazing) drawChunk(m, m.glassStart, m.count - m.glassStart);
+      for (const a of attrs) gl.disableVertexAttribArray(a);
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
     if (target) {
       setup(this.line);
-      gl.uniform3f(this.line.origin, target.x, target.y, target.z);
+      if (MATERIALS[target.id]?.thinAxis !== undefined) {
+        const [{ lo, hi }] = fixtureBoxes(target.id);
+        gl.uniform3f(this.line.origin, target.x + lo[0], target.y + lo[1], target.z + lo[2]);
+        gl.uniform3f(this.line.extent, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+      } else {
+        gl.uniform3f(this.line.origin, target.x, target.y, target.z);
+        gl.uniform3f(this.line.extent, 1, 1, 1);
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER, this.lineData);
       bind(this.line.pos, 3, 0, 0);
       gl.drawArrays(gl.LINES, 0, 24);
@@ -821,7 +904,10 @@ export class VoxelRenderer {
     for (const m of this.meshes.values()) this.gl.deleteBuffer(m.buffer);
     this.shadows?.dispose();
     this.lamps.dispose();
+    this.signals.dispose();
     this.surveyMaps?.dispose();
+    this.airportHorizon?.dispose();
+    this.coverage?.dispose();
     this.gl.deleteBuffer(this.actorData);
     this.gl.deleteBuffer(this.skyData);
     this.gl.deleteBuffer(this.lineData);
