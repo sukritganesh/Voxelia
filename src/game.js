@@ -260,7 +260,7 @@ export class Game {
     this.thirdPerson = saved?.thirdPerson === true;
     this.flashlight = saved?.flashlight === true;
     this.wildlife = new Wildlife(this.store, options.seed, this.player, saved?.wildlife);
-    this.boats = new Boats(this.store, saved?.boats);
+    this.boats = new Boats(this.store, saved?.boats, this.terrain.town?.moored);
     this.cars = new Cars(this.store, saved?.cars, this.terrain.town?.parked);
     this.minecarts = new Minecarts(this.store, saved?.minecarts);
     this.aircraft = new AircraftFleet(this.store, saved?.aircraft);
