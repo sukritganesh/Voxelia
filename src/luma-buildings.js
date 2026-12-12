@@ -1,6 +1,7 @@
-import { BLOCK as B } from './terrain.js';
+import { BLOCK as B, MATERIALS } from './terrain.js';
+import { architectureVariant } from './architecture-catalog.js';
 import { LUMA_GROUND as GROUND, LUMA_VILLAGES } from './luma-coast.js';
-import { interiorPlan, turnFurniture } from './luma-interiors.js';
+import { interiorPlan } from './luma-interiors.js';
 
 const GRID = 96,
   STOREY = 5;
@@ -218,9 +219,35 @@ function floorUse(b, floor) {
 
 function roomColumn(b, u, v, floor) {
   const key = floor === 0 ? 'groundPlan' : 'upperPlan';
-  const { walls, furniture } = (b[key] ??= interiorPlan(floorUse(b, floor), b.w, b.d));
+  const { walls, furniture, facings } = (b[key] ??= interiorPlan(floorUse(b, floor), b.w, b.d));
   const i = u + v * b.w;
-  return { wall: walls[i], furnishing: turnFurniture(furniture[i], b.turn) };
+  const wall = walls[i];
+  const panel = MATERIALS[wall];
+  const door =
+    panel.architecture === 'door'
+      ? architectureVariant(wall, { rotation: (panel.rotation + b.turn) & 3 })
+      : null;
+  const rotation = facings[i] ? (facings[i] - 1 + b.turn) & 3 : 0;
+  return { wall, door, furnishing: furniture[i] + rotation };
+}
+
+function entrance(u, center, h, material, rotation) {
+  if (h === 3) return B.GLASS_PANE + (rotation & 1);
+  if (u === center) return architectureVariant(material, { rotation, upper: h === 2 });
+  return h === 1 ? B.LIMESTONE : B.GLASS_PANE + (rotation & 1);
+}
+
+// A five-metre flight has ten half-height treads. Its last upper tread is
+// flush with the landing, and the neighbouring aisle returns to the next flight.
+function stairColumn(u, v) {
+  return u >= 1 && u <= 2 && v >= 5 && v <= 9;
+}
+
+function roofDirection(b, u, v) {
+  const side = Math.min(u, b.w - 1 - u);
+  const end = Math.min(v, b.d - 1 - v);
+  const inward = side < end ? (u < b.w / 2 ? 1 : 3) : v < b.d / 2 ? 2 : 0;
+  return (b.turn + inward) & 3;
 }
 
 function ordinaryColumn(b, u, v) {
@@ -242,8 +269,20 @@ function ordinaryColumn(b, u, v) {
   const pergola = terrace && b.stories >= 3 && u > 2 && u < w - 3 && v > d - 7 && v < d - 2;
   const post = pergola && (u === 3 || u === w - 4) && (v === d - 6 || v === d - 3);
   const top = eave + (pitch || (pergola ? 4 : 1));
-  const stairLane = u >= 1 && u <= 2 && v >= 5 && v <= 8;
+  const stairLane = stairColumn(u, v);
   const stairWell = u >= 1 && u <= 3 && v >= 4 && v <= 10;
+  const tread = stairLane
+    ? architectureVariant(B.WALNUT_STAIRS, { rotation: (2 + b.turn) & 3 })
+    : B.AIR;
+  const doorMaterial =
+    b.use === 'shop' || b.use === 'hotel' ? B.GLAZED_DOOR : b.loggia ? B.WALNUT_DOOR : B.OAK_DOOR;
+  // Shopkeepers can lower goods from the first upstairs apartment to the
+  // stockroom. The closed hatch sits on the finished floor over a clear shaft.
+  const stockHatch = b.use === 'shop' && b.stories > 1 && u === 4 && v === d - 4;
+  const hip =
+    pitch && inset % 2 === 0 && inset < 2 * pitch
+      ? architectureVariant(B.BARREL_TILE_STAIRS, { rotation: roofDirection(b, u, v) })
+      : b.roof;
   const groundRoom = roomColumn(b, u, v, 0);
   const upperRoom = b.stories > 1 ? roomColumn(b, u, v, 1) : null;
   return {
@@ -253,15 +292,19 @@ function ordinaryColumn(b, u, v) {
       const h = y - GROUND;
       if (h < 1 || h > top) return B.AIR;
       if (h > eave) {
-        if (pitch) return h === eave + roofRise ? b.roof : B.AIR;
+        if (pitch) return h === eave + roofRise ? hip : B.AIR;
         if (pergola && ((h === eave + 4 && (u % 2 === 0 || v === d - 6 || v === d - 3)) || post))
           return B.WALNUT_PLANKS;
         return h === eave + 1 && edge ? trim : B.AIR;
       }
       const floor = Math.floor((h - 1) / STOREY),
         phase = h % STOREY;
+      if (stockHatch && h === STOREY) return B.AIR;
+      if (stockHatch && h === STOREY + 1)
+        return architectureVariant(B.OAK_TRAPDOOR, { rotation: b.turn });
       const currentStairs = floor < b.stories - 1 || terrace;
-      if (stairLane && currentStairs && phase === v - 4) return B.WALNUT_PLANKS;
+      if (stairLane && currentStairs && (phase || STOREY) === v - 4) return tread;
+      if (stairLane && currentStairs && v > 5 && phase === v - 5) return B.WALNUT_PLANKS;
       if (phase === 0) {
         if (stairLane && currentStairs) return B.AIR;
         if (edge) return trim;
@@ -274,18 +317,18 @@ function ordinaryColumn(b, u, v) {
           (corner || (!aperture && (u % 6 === 0 || (phase === 4 && (u + 1) % 3 === 0))))
         )
           return phase === 4 ? trim : B.MARBLE;
-        if (floor > 0 && phase === 1 && v === 0) return B.TEAL_SHUTTERS;
+        if (floor > 0 && phase === 1 && v === 0) return B.BALUSTRADE;
         if (b.use === 'shop' && v <= 1 && phase === 4) return B.STRIPED_AWNING;
         return B.AIR;
       }
       if (edge || (arcade && v === 3)) {
         if (
-          (v === (arcade ? 3 : 0) || v === d - 1) &&
+          (v === (arcade ? 3 : 0) || (v === d - 1 && floor === 0)) &&
           aperture &&
           phase <= 3 &&
           (floor === 0 || arcade)
         )
-          return B.AIR;
+          return entrance(u, center, phase, doorMaterial, (b.turn + (v === d - 1 ? 2 : 0)) & 3);
         if (corner) return trim;
         // Kitchens line the right wall in the local plan. Cabinet runs need
         // backing, and the range/sink receive tile between the windows.
@@ -304,6 +347,10 @@ function ordinaryColumn(b, u, v) {
       }
       if (stairWell && (currentStairs || floor > 0)) return B.AIR;
       const room = floor === 0 ? groundRoom : upperRoom;
+      if (room.door) {
+        if (phase <= 2) return architectureVariant(room.door, { upper: phase === 2 });
+        return phase === 3 ? B.WALNUT_PLANKS : trim;
+      }
       if (room.wall) return phase === 4 ? trim : room.wall;
       if (
         phase === 3 &&
@@ -328,28 +375,39 @@ function towerColumn(b, u, v) {
   const axis = Math.abs(faceX);
   const spire = radial <= 1 ? 49 + Number(radial === 0) * 2 : 49 - radial;
   const top = Math.max(42, spire);
-  const stair = (u === 1 || u === 2) && v >= 5 && v <= 8;
+  const stair = stairColumn(u, v);
+  const tread = stair
+    ? architectureVariant(B.MARBLE_STAIRS, { rotation: (2 + b.turn) & 3 })
+    : B.AIR;
+  const hoist = u === 10 && v === 8;
   return {
     base: GROUND,
     top: GROUND + top,
     blockAt(y) {
       const h = y - GROUND;
       if (h < 1 || h > top) return B.AIR;
-      if (h > 41) return B.COPPER;
+      if (h > 41) {
+        if (h === top && radial > 1)
+          return architectureVariant(B.COPPER_STAIRS, { rotation: roofDirection(b, u, v) });
+        return B.COPPER;
+      }
       if (h === 41) return B.MARBLE;
+      if (hoist && h === 35) return B.AIR;
+      if (hoist && h === 36) return architectureVariant(B.STEEL_TRAPDOOR, { rotation: b.turn });
       if (h > 35) {
         if (edge && (corner || axis >= 5 || (axis >= 4 && h === 40))) return B.IVORY_STUCCO;
         if (radial === 0 && h >= 37) return B.COPPER;
         if (radial <= 1 && (h === 38 || h === 39)) return B.COPPER;
         return radial === 2 && h === 37 ? B.COPPER : B.AIR;
       }
-      if (stair && h % 5 === v - 4) return B.WALNUT_PLANKS;
+      if (stair && (h % STOREY || STOREY) === v - 4) return tread;
+      if (stair && v > 5 && h % STOREY === v - 5) return B.MARBLE;
       if (edge && h >= 27 && h <= 33 && axis <= 3 && axis + Math.abs(h - 30) <= 5) {
         if ((faceX === 0 && h >= 30) || (faceX === 30 - h && h < 30)) return B.SLATE;
         return B.IVORY_STUCCO;
       }
       if (h % 5 === 0) return stair ? B.AIR : edge ? B.MARBLE : B.TERRAZZO;
-      if (v === 0 && cx <= 1 && h <= 3) return B.AIR;
+      if (v === 0 && cx <= 1 && h <= 3) return entrance(u, 7, h, B.WALNUT_DOOR, b.turn);
       if (!edge) return B.AIR;
       if (corner) return B.IVORY_STUCCO;
       if (axis === 0 && h % 5 >= 2 && h % 5 <= 3) return B.AIR;
@@ -401,7 +459,12 @@ function hallColumn(b, u, v) {
         return b.roof;
       }
       if (rim) {
-        if (front && portal && h <= 4) return B.AIR;
+        if (front && portal && h <= 4) {
+          if (market) return B.AIR;
+          if (h === 4) return B.IVORY_STUCCO;
+          const center = Math.floor((w - Number(b.turn === 2)) / 2);
+          return entrance(u, center, h, glass || baths ? B.GLAZED_DOOR : B.WALNUT_DOOR, b.turn);
+        }
         if (glass)
           return pier || h === eave || h === 1
             ? frame
@@ -421,6 +484,8 @@ function hallColumn(b, u, v) {
         if ((palmX === 0 || palmZ === 0 || palmX === palmZ) && h === 7 - Math.floor(reach / 2))
           return B.PALM_FRONDS;
       }
+      if (use === 'theatre' && h === 1 && v === d - 7 && a <= 2)
+        return architectureVariant(B.WALNUT_STAIRS, { rotation: (b.turn + 2) & 3 });
       if (h === 1) return room.furnishing;
       if (
         glass &&

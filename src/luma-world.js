@@ -1,5 +1,6 @@
 import { LUMA_BOUNDS, LUMA_GROUND, LUMA_SEA_LEVEL, lumaCoastColumn } from './luma-coast.js';
 import { createLumaBuildings, LUMA_SIGHTS } from './luma-buildings.js';
+import { AIRCRAFT_TYPES } from './aircraft-models.js';
 import { skyline } from './skyline.js';
 
 const quay = {
@@ -69,6 +70,17 @@ export function portoLuma() {
       buildings,
       parked,
       moored,
+      aircraft: [
+        {
+          id: 1,
+          type: 'floatplane',
+          x: 565.5,
+          z: -3353.5,
+          yaw: Math.PI / 2,
+          y: LUMA_SEA_LEVEL + 1 + AIRCRAFT_TYPES.floatplane.gear - AIRCRAFT_TYPES.floatplane.draft,
+          paint: 1,
+        },
+      ],
       horizonCenter: [0, 0, LUMA_GROUND + 10],
       column(x, z, natural) {
         return natural.buildable ? buildings.column(x, z, natural) : null;

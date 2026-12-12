@@ -4,6 +4,7 @@ import { BLOCK as B, MATERIALS } from '../src/terrain.js';
 import { LUMA_GROUND as ground, lumaCoastColumn } from '../src/luma-coast.js';
 import { createLumaBuildings, LUMA_SIGHTS } from '../src/luma-buildings.js';
 import { objectCells } from '../src/workshop.js';
+import { architectureVariant } from '../src/architecture-catalog.js';
 
 const buildings = createLumaBuildings();
 function sample(x, z) {
@@ -48,15 +49,25 @@ test('Porto Luma parcels fit dry buildable land without overlapping neighbours',
   assert.ok(roofMaterials.size >= 5 && wallMaterials.size >= 5);
 });
 
-test('city landmarks have dry open atlas entries and distinct playable interiors', () => {
+test('atlas arrivals lead to each public entrance and its distinct interior', () => {
   for (const p of LUMA_SIGHTS) {
+    let doors = 0;
     for (let step = 0; step < 6; step++) {
       const x = p.x + step * p.lookX,
         z = p.z + step * p.lookZ;
       assert.equal(sample(x, z).height, ground, p.name);
-      assert.equal(at(x, 1, z), B.AIR, p.name);
-      assert.equal(at(x, 2, z), B.AIR, p.name);
+      const lower = at(x, 1, z),
+        upper = at(x, 2, z);
+      if (MATERIALS[lower].architecture === 'door') {
+        doors++;
+        assert.equal(MATERIALS[lower].upper, false);
+        assert.equal(upper, architectureVariant(lower, { upper: true }), p.name);
+      } else {
+        assert.equal(lower, B.AIR, p.name);
+        assert.equal(upper, B.AIR, p.name);
+      }
     }
+    assert.equal(doors, p.id === 'lantern-market' ? 0 : 1, p.name);
   }
   assert.equal(at(24, 4, 37), B.STRIPED_AWNING);
   assert.equal(at(24, 2, 35), B.QUAY_LANTERN);
@@ -65,6 +76,11 @@ test('city landmarks have dry open atlas entries and distinct playable interiors
   assert.equal(at(-152, 4, 42), B.PALM_TRUNK);
   assert.equal(at(-149, 6, 42), B.PALM_FRONDS);
   assert.equal(at(-220, 1, -149), B.WALNUT_PLANKS);
+  // Palazzo Seta's upper loggia guards the canal-facing edge. A resident
+  // can still reach it through the balcony door and walk behind the rail.
+  assert.equal(at(66, 6, -34), B.BALUSTRADE);
+  assert.equal(at(66, 6, -35), B.AIR);
+  assert.equal(MATERIALS[at(66, 6, -37)].baseId, B.WALNUT_DOOR);
 });
 
 test('campanile stairs reach the open belfry with headroom on every flight', () => {
@@ -73,12 +89,12 @@ test('campanile stairs reach the open belfry with headroom on every flight', () 
   const local = (u, h, v) => at(39 - u, h, -34 - v);
   for (let floor = 0; floor < 7; floor++) {
     const base = floor * 5;
-    for (let step = 1; step <= 4; step++) {
-      assert.equal(local(2, base + step, 4 + step), B.WALNUT_PLANKS);
+    for (let step = 1; step <= 5; step++) {
+      assert.equal(local(2, base + step, 4 + step), B.MARBLE_STAIRS);
       assert.equal(local(2, base + step + 1, 4 + step), B.AIR);
       assert.equal(local(2, base + step + 2, 4 + step), B.AIR);
     }
-    assert.equal(local(2, base + 5, 9), B.TERRAZZO);
+    assert.equal(local(2, base + 5, 10), B.TERRAZZO);
     for (let v = 4; v <= 9; v++) {
       assert.equal(local(3, base + 5, v), B.TERRAZZO);
       assert.equal(local(3, base + 6, v), B.AIR);
@@ -86,6 +102,9 @@ test('campanile stairs reach the open belfry with headroom on every flight', () 
     }
   }
   assert.equal(local(5, 37, 8), B.COPPER);
+  assert.equal(MATERIALS[local(10, 36, 8)].baseId, B.STEEL_TRAPDOOR);
+  assert.equal(local(10, 35, 8), B.AIR);
+  assert.equal(local(10, 37, 8), B.AIR);
   for (let h = 42; h <= 51; h++) assert.equal(local(7, h, 8), B.COPPER);
   const cap = [...buildings.roofs()].filter((b) => b.base > ground);
   for (let i = 1; i < cap.length; i++) assert.equal(cap[i - 1].top, cap[i].base);
@@ -122,9 +141,14 @@ test('upper-storey units have bedrooms, working furniture footprints and connect
   // Find the entrance on the ground floor and follow a two-block-tall path
   // across the stair landing into the furnished apartment and bathroom.
   const local = (u, h, v) => at(38 - u, h, 83 - v);
-  assert.equal(local(11, 1, 3), B.AIR);
+  assert.equal(MATERIALS[local(11, 1, 3)].baseId, B.GLAZED_DOOR);
+  assert.equal(MATERIALS[local(5, 6, 10)].baseId, B.OAK_DOOR);
+  assert.equal(MATERIALS[local(19, 6, 10)].baseId, B.LOUVERED_DOOR);
+  assert.equal(MATERIALS[local(4, 6, 15)].baseId, B.OAK_TRAPDOOR);
+  assert.equal(local(4, 5, 15), B.AIR);
   const visited = new Set();
   const queue = [[11, 1, 3]];
+  const passable = (id) => !MATERIALS[id].solid || MATERIALS[id].architecture === 'door';
   const walkable = (x, h, z) =>
     x >= 0 &&
     x < 22 &&
@@ -132,8 +156,8 @@ test('upper-storey units have bedrooms, working furniture footprints and connect
     z < 19 &&
     h >= 1 &&
     h <= 8 &&
-    !MATERIALS[local(x, h, z)].solid &&
-    !MATERIALS[local(x, h + 1, z)].solid &&
+    passable(local(x, h, z)) &&
+    passable(local(x, h + 1, z)) &&
     MATERIALS[local(x, h - 1, z)].solid;
   for (let i = 0; i < queue.length; i++) {
     const [x, h, z] = queue[i];
@@ -157,4 +181,22 @@ test('upper-storey units have bedrooms, working furniture footprints and connect
     [19, 6, 15],
   ])
     assert.ok(visited.has(point.join(',')), point.join(','));
+});
+
+test('terracotta eaves and the campanile copper cap rise toward the ridge on each face', () => {
+  const roof = [...buildings.roofs()].find(
+    (b) => b.roof === B.BARREL_TILE && b.pitch > 0 && b.x0 < -1609,
+  );
+  const x = Math.floor((roof.x0 + roof.x1) / 2),
+    z = Math.floor((roof.z0 + roof.z1) / 2);
+  for (const [edgeX, edgeZ, rotation] of [
+    [x, roof.z0, 2],
+    [x, roof.z1 - 1, 0],
+    [roof.x0, z, 1],
+    [roof.x1 - 1, z, 3],
+  ]) {
+    const h = roof.top - ground - roof.pitch + 1;
+    assert.equal(at(edgeX, h, edgeZ), architectureVariant(B.BARREL_TILE_STAIRS, { rotation }));
+  }
+  assert.equal(at(32, 42, -34), B.COPPER_STAIRS);
 });

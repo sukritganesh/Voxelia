@@ -53,3 +53,18 @@ test('concrete launch reaches the lake from its surveyed access and avoids stree
     for (let z = 14902; z <= 15031; z++)
       if (streets.pavement(x, z)) assert.equal(column(x, z), null);
 });
+
+test('the terrace aisle rises south from the beach with half-steps at every change of level', () => {
+  for (let x = 8012; x <= 8014; x++) {
+    let count = 0;
+    for (let z = 14995; z < 15011; z++) {
+      const c = column(x, z);
+      const previous = column(x, z - 1);
+      if (c.height === previous.height) continue;
+      assert.equal(c.height, previous.height + 1);
+      assert.equal(c.surface, BLOCK.CONCRETE_STAIRS + 2);
+      count++;
+    }
+    assert.ok(count >= 3);
+  }
+});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK, createTerrain } from '../src/terrain.js';
+import { BLOCK, MATERIALS, createTerrain } from '../src/terrain.js';
 import { Boats } from '../src/boats.js';
 import { Cars } from '../src/cars.js';
 import {
@@ -83,6 +83,31 @@ test('stepped piers reach all three launch sites on foot and each boat can board
     const b = boats.items[0];
     assert.ok(boats.probe(b, b.x, b.y, b.z, yaw, 2.5)?.afloat);
     assert.ok(boats.boardingPoint({ x: px, z: pz, y: last + 1 }));
+  }
+});
+
+test('canal and village landings face uphill and limestone bridge steps stay on the sidewalks', () => {
+  const store = coastStore();
+  // Each flight meets a solid walkway on both ends; only the inner half of
+  // the first tread on a city bridge rises into the deck.
+  for (const [x, z, rotation] of [
+    [51, 24, 2],
+    [51, -24, 0],
+    [204, 49, 1],
+    [180, 49, 3],
+    [559, -3360, 3],
+    [-3360, -175, 2],
+  ]) {
+    const stair = MATERIALS[store.at(x, LUMA_GROUND, z)];
+    assert.equal(stair.baseId, BLOCK.WALNUT_STAIRS);
+    assert.equal(stair.rotation, rotation);
+  }
+  for (const z of [29, 35, 40, -29, -35, -40]) {
+    const y = lumaCoastColumn(6, z).height;
+    const stair = MATERIALS[store.at(6, y, z)];
+    assert.equal(stair.baseId, BLOCK.LIMESTONE_STAIRS);
+    assert.equal(stair.rotation, z > 0 ? 0 : 2);
+    assert.equal(store.at(3, y, z), BLOCK.ASPHALT);
   }
 });
 

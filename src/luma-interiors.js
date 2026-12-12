@@ -1,4 +1,5 @@
 import { BLOCK as B } from './terrain.js';
+import { architectureVariant } from './architecture-catalog.js';
 
 // Plans are shared by buildings of the same dimensions. Local north is the
 // entrance wall. Fixtures rotate with the plan when it faces another street.
@@ -8,17 +9,22 @@ export function interiorPlan(use, width, depth) {
   const key = `${use}/${width}/${depth}`;
   let plan = plans.get(key);
   if (plan) return plan;
-  const walls = new Uint8Array(width * depth);
+  const walls = new Uint16Array(width * depth);
   const furniture = new Uint16Array(width * depth);
+  const facings = new Uint8Array(width * depth);
   const middle = Math.floor(width / 2),
     rear = Math.floor(depth * 0.54);
   function put(x, z, material, rotation) {
     if (x < 1 || z < 1 || x >= width - 1 || z >= depth - 1) return;
     const index = x + z * width;
-    furniture[index] = rotation === undefined ? material : material | ((1 + rotation) << 8);
+    furniture[index] = material;
+    facings[index] = rotation === undefined ? 0 : rotation + 1;
   }
   function wall(x, z, material = B.IVORY_STUCCO) {
     walls[x + z * width] = material;
+  }
+  function door(x, z, material, rotation = 0) {
+    wall(x, z, architectureVariant(material, { rotation }));
   }
   function table(x, z) {
     put(x, z, B.TABLE, 0);
@@ -43,9 +49,10 @@ export function interiorPlan(use, width, depth) {
     // continuous path around the staircase on every occupied storey.
     const bathWall = width - 5;
     for (let x = 1; x < width - 1; x++) {
-      if (x === 4 || x === 5 || x === width - 3 || x === width - 4) continue;
       wall(x, rear);
     }
+    door(5, rear, B.OAK_DOOR);
+    door(width - 3, rear, B.LOUVERED_DOOR);
     for (let z = rear + 1; z < depth - 1; z++) wall(bathWall, z, B.MAJOLICA);
     bed(2, depth - 2);
     bed(3, depth - 2);
@@ -62,7 +69,8 @@ export function interiorPlan(use, width, depth) {
   }
   function shop() {
     // Wide public area at the front; rear room serves as the shop kitchen.
-    for (let x = 1; x < width - 1; x++) if (x !== middle && x !== middle + 1) wall(x, rear);
+    for (let x = 1; x < width - 1; x++) wall(x, rear);
+    door(middle, rear, B.OAK_DOOR);
     for (let x = 3; x < middle - 1; x++) put(x, rear - 2, B.WALNUT_PLANKS);
     put(2, 3, B.BOOKCASE, 1);
     put(2, 4, B.BOOKCASE, 1);
@@ -85,18 +93,17 @@ export function interiorPlan(use, width, depth) {
     const hall = 5,
       split = Math.floor(depth / 2),
       bath = width - 5;
-    for (let z = 1; z < depth - 1; z++) {
-      if (![4, 5, depth - 5, depth - 4].includes(z)) wall(hall, z);
-    }
+    for (let z = 1; z < depth - 1; z++) wall(hall, z);
+    door(hall, 4, B.WALNUT_DOOR, 3);
+    door(hall, depth - 5, B.WALNUT_DOOR, 3);
     for (let x = hall; x < width - 1; x++) wall(x, split);
     for (const [start, end] of [
       [1, split - 1],
       [split + 1, depth - 2],
     ]) {
       const doorway = Math.floor((start + end) / 2);
-      for (let z = start; z <= end; z++) {
-        if (z !== doorway && z !== doorway + 1) wall(bath, z, B.MAJOLICA);
-      }
+      for (let z = start; z <= end; z++) wall(bath, z, B.MAJOLICA);
+      door(bath, doorway, B.LOUVERED_DOOR, 3);
       bed(hall + 2, end);
       if (width >= 20) bed(hall + 3, end);
       put(hall + 2, start, B.BOOKCASE, 2);
@@ -168,11 +175,7 @@ export function interiorPlan(use, width, depth) {
   }
   const layouts = { residence, shop, hotel, suites, market, baths, theatre, glasshouse, workshop };
   layouts[use]?.();
-  plan = { walls, furniture };
+  plan = { walls, furniture, facings };
   plans.set(key, plan);
   return plan;
-}
-
-export function turnFurniture(code, turn) {
-  return code < 256 ? code : (code & 255) + (((code >> 8) - 1 + turn) & 3);
 }
