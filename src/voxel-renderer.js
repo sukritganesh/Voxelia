@@ -3,6 +3,7 @@ import { SurveyHorizon, LiveChunkCoverage, liveCoverageGLSL } from './airport-ho
 import { LumaGroves } from './luma-groves.js';
 import { buildMesh } from './voxel-mesh.js';
 import { fixtureBoxes } from './workshop.js';
+import { architectureCollisionBoxes } from './architecture-shapes.js';
 import {
   buildSurveyMesh,
   surveyInView,
@@ -953,17 +954,19 @@ export class VoxelRenderer {
     }
     if (target) {
       setup(this.line);
-      if (MATERIALS[target.id]?.thinAxis !== undefined) {
-        const [{ lo, hi }] = fixtureBoxes(target.id);
-        gl.uniform3f(this.line.origin, target.x + lo[0], target.y + lo[1], target.z + lo[2]);
-        gl.uniform3f(this.line.extent, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-      } else {
-        gl.uniform3f(this.line.origin, target.x, target.y, target.z);
-        gl.uniform3f(this.line.extent, 1, 1, 1);
-      }
       gl.bindBuffer(gl.ARRAY_BUFFER, this.lineData);
       bind(this.line.pos, 3, 0, 0);
-      gl.drawArrays(gl.LINES, 0, 24);
+      const outline = (lo, hi) => {
+        gl.uniform3f(this.line.origin, target.x + lo[0], target.y + lo[1], target.z + lo[2]);
+        gl.uniform3f(this.line.extent, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+        gl.drawArrays(gl.LINES, 0, 24);
+      };
+      if (MATERIALS[target.id]?.architecture) {
+        for (const { lo, hi } of architectureCollisionBoxes(target.id)) outline(lo, hi);
+      } else if (MATERIALS[target.id]?.thinAxis !== undefined) {
+        const [{ lo, hi }] = fixtureBoxes(target.id);
+        outline(lo, hi);
+      } else outline([0, 0, 0], [1, 1, 1]);
       gl.disableVertexAttribArray(this.line.pos);
     }
   }

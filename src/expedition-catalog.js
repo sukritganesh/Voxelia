@@ -23,7 +23,14 @@ for (const [key, name, color] of [
   add(key.toUpperCase(), name, color, { aircraft: key, solid: false });
 
 const fixture = { object: true, transparent: true, support: FLOOR_SUPPORT, rotation: 0 };
-add('FENCE', 'Cedar fence', '#a8784c', { ...fixture, fixture: 'fence', solid: true, fuel: 12 });
+add('FENCE', 'Cedar fence', '#a8784c', {
+  ...fixture,
+  fixture: 'fence',
+  fence: 'cedar',
+  shaped: true,
+  solid: true,
+  fuel: 12,
+});
 for (const wall of [false, true]) {
   for (let rotation = 0; rotation < 4; rotation++) {
     const key = wall ? 'WALL_SIGN' : 'SIGN';
