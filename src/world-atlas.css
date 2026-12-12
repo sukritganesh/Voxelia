@@ -138,16 +138,16 @@ button.map-entry[aria-pressed='true'] {
   color: #f8cc7a;
 }
 .preset-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
 }
-.preset-option .tahoe-thumb {
+.preset-option .region-thumb {
   width: 100%;
   height: 62px;
   border-radius: 2px;
   display: block;
   object-fit: cover;
 }
-.world-thumb.tahoe-thumb {
+.world-thumb.region-thumb {
   object-fit: cover;
 }
 @media (max-width: 480px) {
@@ -509,4 +509,11 @@ button.map-entry[aria-pressed='true'] {
   .atlas-sidebar .travel-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.luma-panorama {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 55%;
 }

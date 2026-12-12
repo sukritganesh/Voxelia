@@ -191,8 +191,9 @@ export class SurveyHorizon {
 
   draw(terrain, eye, time, setup, bindCoverage, forward) {
     const town = this.site === 'town';
-    const anchorX = town ? 8000 : 6500,
-      anchorZ = town ? 16500 : 20500;
+    const [anchorX, anchorZ, elevation] = town
+      ? (terrain.town?.horizonCenter ?? [8000, 16500, 575])
+      : [6500, 20500, 575];
     const center = terrain.frame.toLocal(anchorX, anchorZ);
     if (!terrain[this.site] || !center || Math.hypot(center.x - eye[0], center.z - eye[2]) > 12000)
       return;
@@ -217,7 +218,9 @@ export class SurveyHorizon {
         if (
           Math.hypot(tile.x - x, tile.z - z) < 4600 &&
           (!forward ||
-            (tile.x - x) * forward[0] + (tile.z - z) * forward[2] + (575 - eye[1]) * forward[1] >
+            (tile.x - x) * forward[0] +
+              (tile.z - z) * forward[2] +
+              (elevation - eye[1]) * forward[1] >
               -550)
         )
           gl.drawArrays(gl.TRIANGLES, tile.first, tile.count);

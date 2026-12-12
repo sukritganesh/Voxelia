@@ -33,7 +33,7 @@ export function traceCells(store, eye, ray, reach, accepts) {
     const id = store.at(x, y, z);
     if (id !== BLOCK.AIR && accepts(id)) {
       const m = MATERIALS[id];
-      if (m.thinAxis === undefined && !m.sign && id !== BLOCK.FENCE)
+      if (m.thinAxis === undefined && !m.sign && !m.shaped && id !== BLOCK.FENCE)
         return { x, y, z, id, previous, distance };
       const exit = Math.min(reach, ...next);
       let nearest = Infinity;

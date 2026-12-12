@@ -1,5 +1,4 @@
 import { icon } from './icons.js';
-import { AIRPORT_MAP, TOWN_MAP, TAHOE_BOUNDS } from './tahoe-terrain.js';
 import { exactInteger, WORLD_EXTENT } from './world-coordinates.js';
 
 const min = -WORLD_EXTENT / 2n;
@@ -34,9 +33,9 @@ function scaleStep(target) {
   return unit * (target / unit >= 5 ? 5 : target / unit >= 2 ? 2 : 1);
 }
 
-export function mountAtlasMap(host, { relief, position, onSelect }) {
+export function mountAtlasMap(host, { region, position, onSelect }) {
   host.innerHTML = `<div class="atlas-mapfield">
-    ${relief ? '<img class="atlas-relief" src="./assets/tahoe/overview.webp" alt="Shaded relief of Lake Tahoe and its lakebed" draggable="false"><img class="atlas-relief atlas-town" src="./assets/tahoe/town-surface.webp" alt="" draggable="false"><img class="atlas-relief atlas-airport" src="./assets/tahoe/airport-surface.webp" alt="" draggable="false">' : ''}
+    ${(region?.images ?? []).map((image) => `<img class="atlas-relief ${image.className ?? ''}" src="${image.src}" alt="${image.alt ?? ''}" draggable="false">`).join('')}
     <button type="button" class="atlas-pick" aria-describedby="atlas-map-help"></button>
     <div class="atlas-markers"></div><span class="atlas-target" hidden></span>
     <span class="atlas-north" aria-label="North is up">↑ N</span>
@@ -46,7 +45,7 @@ export function mountAtlasMap(host, { relief, position, onSelect }) {
       <button type="button" data-action="fit" aria-label="Reset map view" title="Reset map view">${icon('expand', 17)}</button>
     </div>
     <span class="atlas-scale"></span></div>
-    <div class="atlas-map-foot"><span>${relief ? 'Basin relief' : 'Coordinate grid'}</span><span id="atlas-map-help">Drag to pan · Scroll to zoom · Arrows to pan</span></div>`;
+    <div class="atlas-map-foot"><span>${region?.layerName ?? 'Coordinate grid'}</span><span id="atlas-map-help">Drag to pan · Scroll to zoom · Arrows to pan</span></div>`;
   const field = host.querySelector('.atlas-mapfield'),
     pick = field.querySelector('.atlas-pick');
   const reliefImages = field.querySelectorAll('.atlas-relief'),
@@ -56,10 +55,10 @@ export function mountAtlasMap(host, { relief, position, onSelect }) {
   const button = (action) => field.querySelector(`[data-action="${action}"]`);
   pick.setAttribute(
     'aria-label',
-    relief ? 'Choose a point on the relief map' : 'Choose a point on the coordinate grid',
+    region ? 'Choose a point on the ' + region.mapName : 'Choose a point on the coordinate grid',
   );
-  const bounds = TAHOE_BOUNDS;
-  const surveyCenter = {
+  const bounds = region?.bounds;
+  const surveyCenter = bounds && {
     x: BigInt((bounds.minX + bounds.maxX) / 2),
     z: BigInt((bounds.minZ + bounds.maxZ) / 2),
   };
@@ -74,7 +73,7 @@ export function mountAtlasMap(host, { relief, position, onSelect }) {
 
   function fit() {
     if (!field.clientWidth || !field.clientHeight) return;
-    if (relief) {
+    if (region) {
       center = surveyCenter;
       scale = Math.max(
         (bounds.maxX - bounds.minX) / Math.max(1, field.clientWidth - 44),
@@ -106,9 +105,7 @@ export function mountAtlasMap(host, { relief, position, onSelect }) {
       z: h / 2 + Number(BigInt(z) - center.z) / scale,
     });
     for (const [i, image] of reliefImages.entries()) {
-      const area = i
-        ? [TOWN_MAP, AIRPORT_MAP][i - 1]
-        : { ...bounds, width: bounds.maxX - bounds.minX, height: bounds.maxZ - bounds.minZ };
+      const area = region.images[i];
       const p = project(area.minX, area.minZ);
       const width = area.width / scale,
         height = area.height / scale;
@@ -236,7 +233,7 @@ export function mountAtlasMap(host, { relief, position, onSelect }) {
   fit();
   if (
     player &&
-    relief &&
+    region &&
     (player.x < bounds.minX ||
       player.x > bounds.maxX ||
       player.z < bounds.minZ ||

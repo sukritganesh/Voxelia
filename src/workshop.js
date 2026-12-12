@@ -5,6 +5,7 @@ import { addGardenModels } from './garden-models.js';
 import { fenceBoxes } from './fence.js';
 import { railBoxes } from './rail-catalog.js';
 import { addOutdoorModels } from './outdoor-models.js';
+import { addLumaModels } from './luma-furnishings.js';
 
 // Boxes use sixteenth-metres in the unrotated cell, with the front toward -Z.
 // The upper furnace and far table half mesh independently across chunk seams.
@@ -17,6 +18,7 @@ function model(name, design) {
 addOutdoorModels(model);
 addGardenModels(model);
 addAirfieldModels(model);
+addLumaModels(model);
 model('anvil', (b) => {
   b('BASALT', 3, 0, 3, 10, 2, 10);
   b('STEEL', 4, 2, 4, 8, 2, 8);
@@ -96,14 +98,15 @@ function companion(id) {
   if (!m?.fixture) return null;
   if (m.fixture === 'furnace') return [0, 1, 0, id + 4];
   if (m.fixture === 'furnaceTop') return [0, -1, 0, id - 4];
-  if (m.fixture !== 'table' && m.fixture !== 'tableEnd') return null;
-  const forward = m.fixture === 'table' ? 1 : -1;
+  const bed = m.fixture === 'bed' || m.fixture === 'bedFoot';
+  if (!bed && m.fixture !== 'table' && m.fixture !== 'tableEnd') return null;
+  const forward = m.fixture === 'table' || m.fixture === 'bed' ? 1 : -1;
   const [dx, dz] = [
     [1, 0],
     [0, 1],
     [-1, 0],
     [0, -1],
-  ][m.rotation];
+  ][(m.rotation + (bed ? 3 : 0)) % 4];
   return [dx * forward, 0, dz * forward, id + 4 * forward];
 }
 export function objectCells(x, y, z, id) {

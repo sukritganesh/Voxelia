@@ -83,6 +83,43 @@ export const materialPatterns = `
     if (cell.x > 6. || cell.y > 6.) color = mix(color,vec3(.79,.8,.71),.8);
     else if (cell.y == 1. && cell.x < 5.) color *= 1.12;
     pattern *= .4;
+  } else if (id >= ${BLOCK.CORAL_STUCCO} && id <= ${BLOCK.ROSE_STUCCO}) {
+    pattern *= .37;
+    color *= .98 + .035 * fleck;
+  } else if (id == ${BLOCK.TEAL_SHUTTERS}) {
+    float slat = mod(pix.y, 3.);
+    float frame = step(min(pix.x, 15.-pix.x), 1.) + step(min(pix.y, 15.-pix.y), 1.);
+    if (frame < .5) color *= slat < 1. ? .63 : slat < 2. ? 1.16 : .93;
+    pattern *= .32;
+  } else if (id == ${BLOCK.BARREL_TILE}) {
+    float rib = cos(6.28318 * (pix.x+.5)/5.33);
+    color *= .96 + .16*rib;
+    if (mod(pix.y, 8.) < 1.) color *= .85;
+    pattern *= .5;
+  } else if (id == ${BLOCK.MAJOLICA}) {
+    vec2 p = abs(mod(pix,8.) - 3.5);
+    float diamond = p.x + p.y;
+    if (diamond < 1.1 || (diamond > 3.5 && diamond < 5.5)) color = vec3(.925,.888,.74);
+    if (p.x > 3. || p.y > 3.) color *= .78;
+    pattern *= .18;
+  } else if (id == ${BLOCK.TERRAZZO}) {
+    // Stone chips on the polished face, lime plaster on the soffit below.
+    if (f == 3) color = vec3(.90,.87,.77);
+    else {
+      if (fleck > .84 && grain > .48) color = mix(color, vec3(.98,.94,.84), .38);
+      if (grain < .035) color *= .88;
+    }
+    pattern *= .18;
+  } else if (id == ${BLOCK.STRIPED_AWNING}) {
+    if (mod(pix.x, 8.) < 4.) color = vec3(.95,.875,.735);
+    pattern *= .32;
+  } else if (id == ${BLOCK.PALM_TRUNK}) {
+    float ring = mod(pix.y + floor(abs(pix.x-7.5)*.23), 5.);
+    color *= ring < 1. ? .74 : ring < 2. ? 1.13 : 1.;
+    if (f == 2 || f == 3) color = vec3(.80,.705,.515) * (.95 + .08*fleck);
+  } else if (id == ${BLOCK.PALM_FRONDS}) {
+    float rib = mod(pix.y + abs(pix.x-7.5)*.85, 4.);
+    color *= pix.x == 7. ? 1.17 : .85 + .22*step(1.5, rib) + .08*fleck;
   } else if (id == ${BLOCK.MOSS}) {
     if (fleck < .48) color = mix(color, vec3(.43,.45,.40), .85);
     if (grain > .84) color *= 1.1;

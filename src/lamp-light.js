@@ -1,5 +1,5 @@
 // A single-channel WebGL 1 atlas holds neighbouring voxel light levels. Only
-// placed emitters seed the flood. Opaque cells block it, open corners let it
+// nearby emitters seed the flood. Opaque cells block it, open corners let it
 // spread, and overlapping lights share the highest level at each cell.
 import { CHUNK_SIZE, MATERIALS } from './terrain.js';
 
@@ -20,14 +20,18 @@ export function nearbyLampSeeds(store, origin) {
       cx++
     ) {
       const key = store.frame?.chunkKey(cx, cz) ?? cx + ',' + cz;
-      const lamps = store.edits.get(key)?.lamps;
-      if (!lamps?.size) continue;
-      for (const [index, radius] of lamps) {
-        const x = cx * CHUNK_SIZE + (index & 15) - ox;
-        const y = Math.floor(index / 256) - oy;
-        const z = cz * CHUNK_SIZE + ((index >> 4) & 15) - oz;
-        if (x >= 0 && x < EDGE && y >= 0 && y < EDGE && z >= 0 && z < EDGE)
-          seeds.push([x + z * EDGE + y * LAYER, Math.min(MAX_LEVEL, radius)]);
+      const changes = store.edits.get(key);
+      const generated = store.terrain.generatedLights ? store.chunk(cx, cz)?.base.lamps : null;
+      for (const lamps of [generated, changes?.lamps]) {
+        if (!lamps) continue;
+        for (const [index, radius] of lamps) {
+          if (lamps === generated && changes?.has(index)) continue;
+          const x = cx * CHUNK_SIZE + (index & 15) - ox;
+          const y = Math.floor(index / 256) - oy;
+          const z = cz * CHUNK_SIZE + ((index >> 4) & 15) - oz;
+          if (x >= 0 && x < EDGE && y >= 0 && y < EDGE && z >= 0 && z < EDGE)
+            seeds.push([x + z * EDGE + y * LAYER, Math.min(MAX_LEVEL, radius)]);
+        }
       }
     }
   }

@@ -1,11 +1,13 @@
 import { BLOCK, MATERIALS, WORLD_SIZE, CHUNK_SIZE, SEA_LEVEL } from './terrain.js';
 import { SurveyHorizon, LiveChunkCoverage, liveCoverageGLSL } from './airport-horizon.js';
+import { LumaGroves } from './luma-groves.js';
 import { buildMesh } from './voxel-mesh.js';
 import { fixtureBoxes } from './workshop.js';
 import {
   buildSurveyMesh,
   surveyInView,
   TahoeSurfaceMaps,
+  LumaSurfaceMaps,
   surveyVaryings,
   surveyVertexUniforms,
   surveyProjection,
@@ -151,7 +153,7 @@ const emissiveIds =
   MATERIALS.filter((m) => m.emissive)
     .map((m) => 'id == ' + m.id)
     .join(' || ') || 'false';
-const terrainFragment = (traced, tahoe) => `
+const terrainFragment = (traced, tahoe, luma) => `
 precision FRAG_PREC float;
 varying FRAG_PREC vec2 tile;
 varying FRAG_PREC vec3 world, offset;
@@ -255,7 +257,9 @@ void main() {
     color = ${
       tahoe
         ? 'mix(vec3(.27,.56,.54),vec3(.115,.34,.455),ao)'
-        : 'mix(vec3(.38,.70,.62),vec3(.14,.46,.50),ao)'
+        : luma
+          ? 'mix(vec3(.37,.81,.73),vec3(.065,.54,.60),ao)'
+          : 'mix(vec3(.38,.70,.62),vec3(.14,.46,.50),ao)'
     };
     color *= 1.+.035*ripple;
     if (f==2) color+=vec3(.09,.09,.07)*glint;
@@ -346,34 +350,57 @@ void main() {
   if (submerged>.5) sky=ambientWater();
   gl_FragColor=vec4(sky,1.);
 }`;
-const distantVertex = (tahoe) => `
+const lumaVaryings = 'varying FRAG_PREC vec2 coastUV, cityUV;';
+const distantVertex = (tahoe, luma) => `
 attribute vec3 pos, tint;
 ${CAMERA}
 varying mediump vec3 color;
 varying mediump vec3 offset;
-${tahoe ? surveyVaryings + surveyVertexUniforms : ''}
+${tahoe ? surveyVaryings + surveyVertexUniforms : luma ? lumaVaryings + surveyVertexUniforms : ''}
 void main() {
   color=tint;
-  ${tahoe ? surveyProjection : ''}
+  ${
+    tahoe
+      ? surveyProjection
+      : luma
+        ? `vec2 grid = pos.xz + surveyOrigin;
+  coastUV = (grid + vec2(6437.)) / 12874.;
+  cityUV = (grid + vec2(1609.)) / 3218.;`
+        : ''
+  }
   offset=(pos-eye)/1024.;
   gl_Position=project(pos);
   // A separate depth pass lets the horizon reach tens of kilometres while
   // nearby blocks keep their original depth precision.
   gl_Position.z=gl_Position.w-.08;
 }`;
-const distantFragment = (tahoe) => `
+const distantFragment = (tahoe, luma) => `
 precision mediump float;
 varying mediump vec3 color;
 varying mediump vec3 offset;
 uniform float submerged, innerRadius, fogEnd;
-${tahoe ? surveyVaryings + surveyFragmentUniforms + liveCoverageGLSL : ''}
+${
+  tahoe
+    ? surveyVaryings + surveyFragmentUniforms + liveCoverageGLSL
+    : luma
+      ? lumaVaryings +
+        liveCoverageGLSL +
+        `
+uniform sampler2D basinMap, townMap;
+uniform vec2 mapReady;
+bool insideMap(vec2 uv) { return all(greaterThanEqual(uv,vec2(0.))) && all(lessThanEqual(uv,vec2(1.))); }
+`
+      : ''
+}
 ${CLOCK_LIGHT}
 void main() {
   float dist=length(offset);
   ${
     tahoe
       ? 'if ((airportReady>.5 && insideMap(airportUV)) || (townReady>.5 && insideMap(townUV))) { if(liveSurface(offset)) discard; } else if(dist<innerRadius/1024.) discard;'
-      : 'if(dist<innerRadius/1024.) discard;'
+      : luma
+        ? 'if(liveSurface(offset)) discard;'
+        : 'if(dist<innerRadius/1024.) discard;'
   }
   vec3 haze=horizonColor();
   float fog=smoothstep(.0293,fogEnd,dist)*.92;
@@ -386,7 +413,14 @@ void main() {
   fog = max(fog, aerial*.80);
   haze = mix(haze, vec3(.65,.75,.80)*terrainTint(),.38);
   `
-      : ''
+      : luma
+        ? `
+    if (mapReady.x > .5 && insideMap(coastUV)) surface=texture2D(basinMap,coastUV).rgb;
+    if (mapReady.y > .5 && insideMap(cityUV)) surface=texture2D(townMap,cityUV).rgb;
+    if (color.r < 0.) surface=abs(color);
+    fog=max(fog, .72*(1.-exp(-dist*.24)));
+    `
+        : ''
   }
   if (submerged>.5) {haze=ambientWater(); fog=1.;}
   gl_FragColor=vec4(mix(surface*terrainTint(),haze,fog),1.);
@@ -550,6 +584,7 @@ export class VoxelRenderer {
     this.lamps = new LampField(gl);
     this.signals = new AirfieldSignals(gl, CAMERA, createProgram);
     const tahoe = store.terrain.preset === 'tahoe';
+    const luma = store.terrain.preset === 'luma';
     this.queue = [];
     this.center = '';
     const camera = ['eye', 'lens', 'rightV', 'upV', 'forwardV', 'sunlight', 'skyLevels'];
@@ -557,7 +592,7 @@ export class VoxelRenderer {
       createProgram(
         gl,
         terrainVertex,
-        terrainFragment(traced, tahoe),
+        terrainFragment(traced, tahoe, luma),
         ['pos', 'uv', 'face', 'material', 'shade'],
         [
           ...camera,
@@ -592,8 +627,8 @@ export class VoxelRenderer {
     );
     this.distant = createProgram(
       gl,
-      distantVertex(tahoe),
-      distantFragment(tahoe),
+      distantVertex(tahoe, luma),
+      distantFragment(tahoe, luma),
       ['pos', 'tint'],
       [
         ...camera,
@@ -615,12 +650,12 @@ export class VoxelRenderer {
       ],
     );
     this.landscape = null;
-    this.coverage = tahoe ? new LiveChunkCoverage(gl) : null;
+    this.coverage = tahoe || luma ? new LiveChunkCoverage(gl) : null;
+    this.groves = luma ? new LumaGroves(gl, createProgram, CAMERA, CLOCK_LIGHT) : null;
     this.airportHorizon = tahoe ? new SurveyHorizon(gl, createProgram, CAMERA, CLOCK_LIGHT) : null;
-    this.townHorizon = tahoe
-      ? new SurveyHorizon(gl, createProgram, CAMERA, CLOCK_LIGHT, 'town')
-      : null;
-    this.surveyMaps = tahoe ? new TahoeSurfaceMaps(gl) : null;
+    this.townHorizon =
+      tahoe || luma ? new SurveyHorizon(gl, createProgram, CAMERA, CLOCK_LIGHT, 'town') : null;
+    this.surveyMaps = tahoe ? new TahoeSurfaceMaps(gl) : luma ? new LumaSurfaceMaps(gl) : null;
     this.skyData = makeBuffer(gl, new Float32Array([-1, -1, 3, -1, -1, 3]));
     this.lineData = makeBuffer(gl, lineVertices());
     this.canTrace = !!gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision;
@@ -654,6 +689,7 @@ export class VoxelRenderer {
   }
 
   invalidate(x, z, relight = true) {
+    this.groves?.invalidate(x, z);
     if (relight) this.lamps.invalidate(x, z);
     this.signals.tick = undefined;
     if (this.shadows) this.shadows.dirty = true;
@@ -700,7 +736,10 @@ export class VoxelRenderer {
     if (this.landscape?.x !== farX || this.landscape?.z !== farZ) {
       this.clearLandscape();
       const terrain = this.store.terrain;
-      const nearSurvey = this.surveyMaps && surveyInView(terrain.frame, farX, farZ);
+      const center = terrain.preset === 'luma' && terrain.frame.toLocal(0, 0);
+      const nearSurvey =
+        (terrain.preset === 'tahoe' && surveyInView(terrain.frame, farX, farZ)) ||
+        (center && Math.abs(farX - center.x) < 10000 && Math.abs(farZ - center.z) < 10000);
       const survey =
         nearSurvey && buildSurveyMesh(terrain, farX, farZ, this.quality === 'performance');
       const data = survey ? survey.vertices : distantLandscape(terrain, farX, farZ, this.profile);
@@ -850,6 +889,8 @@ export class VoxelRenderer {
     if (!submerged) this.airportHorizon?.draw(this.store.terrain, eye, time, setup, bindCoverage);
     if (!submerged)
       this.townHorizon?.draw(this.store.terrain, eye, time, setup, bindCoverage, basis.forward);
+    if (!submerged)
+      this.groves?.draw(this.store, eye, basis.forward, this.quality, setup, bindCoverage);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     const t = traced ? this.tracedTerrain : this.terrain;
     setup(t);
@@ -935,6 +976,7 @@ export class VoxelRenderer {
     this.surveyMaps?.dispose();
     this.airportHorizon?.dispose();
     this.townHorizon?.dispose();
+    this.groves?.dispose();
     this.coverage?.dispose();
     this.gl.deleteBuffer(this.actorData);
     this.gl.deleteBuffer(this.skyData);

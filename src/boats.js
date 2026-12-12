@@ -197,7 +197,7 @@ function canReach(store, p, target, sourceEye = 1.2) {
 }
 
 export class Boats {
-  constructor(store, saved) {
+  constructor(store, saved, moorings = []) {
     this.store = store;
     this.items = [];
     this.dormant = [];
@@ -206,7 +206,10 @@ export class Boats {
     this.atHelm = false;
     this.deck = { x: 0, z: 0 };
     const seen = new Set();
-    for (const item of Array.isArray(saved?.items) ? saved.items : []) {
+    const rows = Array.isArray(saved?.items)
+      ? saved.items
+      : moorings.map((boat) => ({ ...boat, originX: '0', originZ: '0' }));
+    for (const item of rows) {
       if (
         !item ||
         !validType(item.type) ||
