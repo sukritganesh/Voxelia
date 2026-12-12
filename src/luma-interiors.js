@@ -31,9 +31,12 @@ export function interiorPlan(use, width, depth) {
     put(x, z - 1, B.BED_FOOT, 0);
   }
   function kitchen(x, z) {
+    put(x, z - 1, B.KITCHEN_CABINET, 3);
     put(x, z, B.KITCHEN_SINK, 3);
     put(x, z + 1, B.STOVE, 3);
     put(x, z + 2, B.ICEBOX, 3);
+    put(x, z + 3, B.KITCHEN_CABINET, 3);
+    put(x, z + 4, B.KITCHEN_CABINET, 3);
   }
   function residence() {
     // Both bedroom and bath open off the living space. The left side has a

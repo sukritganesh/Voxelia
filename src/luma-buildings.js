@@ -287,6 +287,15 @@ function ordinaryColumn(b, u, v) {
         )
           return B.AIR;
         if (corner) return trim;
+        // Kitchens line the right wall in the local plan. Cabinet runs need
+        // backing, and the range/sink receive tile between the windows.
+        if (u === w - 1 && (phase === 2 || phase === 3)) {
+          const appliance = roomColumn(b, u - 1, v, floor).furnishing;
+          if (appliance >= B.KITCHEN_CABINET && appliance < B.KITCHEN_CABINET + 4)
+            return phase === 2 ? B.MAJOLICA : trim;
+          if (phase === 2 && appliance >= B.KITCHEN_SINK && appliance < B.ICEBOX + 4)
+            return B.MAJOLICA;
+        }
         if (phase === 1 && floor === 0 && (side || end)) return B.LIMESTONE;
         if ((bay === 2 || bay === 3) && (phase === 2 || phase === 3)) return pane;
         if (bay === 2 && phase === 4) return pane;
@@ -296,6 +305,12 @@ function ordinaryColumn(b, u, v) {
       if (stairWell && (currentStairs || floor > 0)) return B.AIR;
       const room = floor === 0 ? groundRoom : upperRoom;
       if (room.wall) return phase === 4 ? trim : room.wall;
+      if (
+        phase === 3 &&
+        room.furnishing >= B.KITCHEN_CABINET &&
+        room.furnishing < B.KITCHEN_CABINET + 4
+      )
+        return room.furnishing;
       return phase === 1 ? room.furnishing : B.AIR;
     },
   };

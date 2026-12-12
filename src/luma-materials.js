@@ -24,6 +24,7 @@ export const LUMA_BLOCKS = Object.freeze({
   BOOKCASE: 237,
   PORCELAIN_TOILET: 241,
   QUAY_LANTERN: 245,
+  KITCHEN_CABINET: 246,
 });
 
 const B = LUMA_BLOCKS;
@@ -50,38 +51,41 @@ const fixtures = [
   [B.SOFA, 'sofa', 'Rattan settee', '#c18f61', 10],
   [B.BOOKCASE, 'bookcase', 'Library shelves', '#97664d', 12],
   [B.PORCELAIN_TOILET, 'porcelainToilet', 'Porcelain toilet', '#e3e1ce'],
+  [B.KITCHEN_CABINET, 'kitchenCabinet', 'Walnut countertop cabinet', '#a97750', 10],
 ];
 
-export const LUMA_MATERIALS = Object.freeze([
-  ...finishes.map(([id, name, color, texture, fuel]) =>
-    Object.freeze({ id, name, color, texture, fuel, solid: true }),
-  ),
-  ...fixtures.flatMap(([base, fixture, name, color, fuel]) =>
-    Array.from({ length: 4 }, (_, rotation) =>
-      Object.freeze({
-        id: base + rotation,
-        name,
-        color,
-        fixture,
-        rotation,
-        fuel,
-        hidden: rotation !== 0 || base === B.BED_FOOT,
-        solid: true,
-        shaped: true,
-        transparent: true,
-      }),
+export const LUMA_MATERIALS = Object.freeze(
+  [
+    ...finishes.map(([id, name, color, texture, fuel]) =>
+      Object.freeze({ id, name, color, texture, fuel, solid: true }),
     ),
-  ),
-  Object.freeze({
-    id: B.QUAY_LANTERN,
-    name: 'Brass quay lantern',
-    color: '#d5ad68',
-    fixture: 'quayLantern',
-    rotation: 0,
-    solid: false,
-    shaped: true,
-    transparent: true,
-    support: FLOOR_SUPPORT,
-    light: { radius: 9, offset: [0.5, 0.55, 0.5] },
-  }),
-]);
+    ...fixtures.flatMap(([base, fixture, name, color, fuel]) =>
+      Array.from({ length: 4 }, (_, rotation) =>
+        Object.freeze({
+          id: base + rotation,
+          name,
+          color,
+          fixture,
+          rotation,
+          fuel,
+          hidden: rotation !== 0 || base === B.BED_FOOT,
+          solid: true,
+          shaped: true,
+          transparent: true,
+        }),
+      ),
+    ),
+    Object.freeze({
+      id: B.QUAY_LANTERN,
+      name: 'Brass quay lantern',
+      color: '#d5ad68',
+      fixture: 'quayLantern',
+      rotation: 0,
+      solid: false,
+      shaped: true,
+      transparent: true,
+      support: FLOOR_SUPPORT,
+      light: { radius: 9, offset: [0.5, 0.55, 0.5] },
+    }),
+  ].sort((a, b) => a.id - b.id),
+);

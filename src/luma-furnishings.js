@@ -21,6 +21,16 @@ export function addLumaModels(model) {
       }
     });
   }
+  model('kitchenCabinet', (box) => {
+    box('WALNUT_PLANKS', 0.5, 0, 2, 15, 2, 12);
+    box('PLANKS', 0, 2, 1, 16, 9.5, 14);
+    for (const x of [0.6, 8.2]) {
+      box('WALNUT_PLANKS', x, 2.6, 0.8, 7.1, 8.4, 0.5);
+      box('PLANKS', x + 0.6, 3.3, 0.5, 5.9, 6.9, 0.45);
+      box('COPPER', x + 2.4, 8.3, 0.2, 2.6, 0.5, 0.7);
+    }
+    box('MARBLE', 0, 11.5, 0.4, 16, 1.5, 15.4);
+  });
   model('kitchenSink', (box) => {
     box('WALNUT_PLANKS', 1, 0, 2, 14, 2, 12);
     box('MINT_STUCCO', 0.5, 2, 1, 15, 9, 14);

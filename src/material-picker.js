@@ -70,6 +70,7 @@ export const groups = {
     BLOCK.TABLE,
     BLOCK.BED,
     BLOCK.KITCHEN_SINK,
+    BLOCK.KITCHEN_CABINET,
     BLOCK.STOVE,
     BLOCK.ICEBOX,
     BLOCK.SOFA,
