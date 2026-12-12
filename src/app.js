@@ -9,6 +9,9 @@ import { MATERIALS, MIN_SEA_LEVEL, MAX_SEA_LEVEL, SEA_LEVEL } from './terrain.js
 import { materialIcon } from './material-icon.js';
 import { mountMaterialPicker } from './material-picker.js';
 import { loadTahoeSurvey, TAHOE_SEA_LEVEL, TAHOE_DATUM, TAHOE_BOUNDS } from './tahoe-terrain.js';
+import { portoLuma } from './luma-world.js';
+import { REGIONAL_ATLASES } from './regional-atlas.js';
+import { LUMA_SEA_LEVEL } from './luma-coast.js';
 import { mountSurveyPlate, mountSurveyPreview, mountTravelPanel } from './world-atlas.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -17,6 +20,12 @@ const presets = {
     name: 'Lake Tahoe',
     biome: 'Sierra Nevada · surveyed terrain',
     description: 'Explore the lakebed, forested shores and granite ridges of the Tahoe basin.',
+  },
+  luma: {
+    name: 'Porto Luma',
+    biome: 'Tropical coast · canal city',
+    description:
+      'Follow the Grand Canal past painted palazzi, cross the market on foot, or take a boat out to the cays.',
   },
   highlands: {
     name: 'Highlands',
@@ -41,6 +50,14 @@ const starters = [
     name: 'Lake Tahoe Basin',
     preset: 'tahoe',
     seed: 'Tahoe',
+    format: 2,
+  },
+  {
+    id: 'porto-luma',
+    serial: 5,
+    name: 'Porto Luma',
+    preset: 'luma',
+    seed: 'Porto Luma',
     format: 2,
   },
   { id: 'alder-reach', serial: 1, name: 'Alder Reach', preset: 'highlands', seed: '708241' },
@@ -111,15 +128,16 @@ function saveFailed() {
   storageWarning = true;
 }
 function renderPreview(canvas = $('#diorama')) {
-  if (selected.preset === 'tahoe') return;
+  if (REGIONAL_ATLASES[selected.preset]) return;
   renderDiorama(canvas, { seed: selected.seed, biome: selected.preset });
 }
 function thumbnail(canvas, preset, seed) {
-  if (preset !== 'tahoe') return drawThumbnail(canvas, preset, seed);
+  const chart = REGIONAL_ATLASES[preset];
+  if (!chart) return drawThumbnail(canvas, preset, seed);
   const image = document.createElement('img');
-  image.src = './assets/tahoe/overview.webp';
+  image.src = preset === 'luma' ? './assets/luma/grand-canal.webp' : chart.images[0].src;
   image.alt = '';
-  image.className = canvas.className + ' tahoe-thumb';
+  image.className = canvas.className + ' region-thumb';
   canvas.replaceWith(image);
 }
 function updateWorlds() {
@@ -152,10 +170,13 @@ function select(world) {
   $('#seed-meta').textContent = world.seed;
   $('#seed-meta').title = world.seed;
   $('#size-meta').textContent = world.format === 2 ? '10²⁰ × 2048 × 10²⁰' : '4096 × 256 × 4096';
-  const isTahoe = world.preset === 'tahoe';
-  $('#viewport').classList.toggle('survey-view', isTahoe);
-  $('#survey-preview').hidden = !isTahoe;
-  if (isTahoe) mountSurveyPlate($('#survey-preview'));
+  const region = REGIONAL_ATLASES[world.preset];
+  $('#viewport').classList.toggle('survey-view', !!region);
+  $('#survey-preview').hidden = !region;
+  if (world.preset === 'luma') {
+    $('#survey-preview').innerHTML =
+      '<img class="luma-panorama" src="./assets/luma/grand-canal.webp" alt="Porto Luma’s Grand Canal and waterfront buildings in the playable world">';
+  } else if (region) mountSurveyPlate($('#survey-preview'), region);
   updateWorlds();
   renderPreview();
 }
@@ -213,14 +234,16 @@ function setupCreation() {
     option.innerHTML = `<canvas aria-hidden="true"></canvas><span>${data.name}</span>`;
     option.onclick = () => {
       const level = $('#sea-level');
-      if (preset !== 'tahoe') proceduralLevel = level.value;
+      if (!REGIONAL_ATLASES[preset]) proceduralLevel = level.value;
       preset = key;
-      level.disabled = key === 'tahoe';
-      level.value = key === 'tahoe' ? String(TAHOE_SEA_LEVEL) : proceduralLevel;
+      level.disabled = !!REGIONAL_ATLASES[key];
+      level.value = { tahoe: TAHOE_SEA_LEVEL, luma: LUMA_SEA_LEVEL }[key] ?? proceduralLevel;
       $('#sea-help').textContent =
         key === 'tahoe'
           ? 'The survey fixes the shoreline and lakebed elevations.'
-          : 'Set a higher shoreline for more room underground.';
+          : key === 'luma'
+            ? 'The canal quays and coastal villages share a fixed sea level.'
+            : 'Set a higher shoreline for more room underground.';
       for (const other of holder.children)
         other.setAttribute('aria-pressed', String(other === option));
     };
@@ -256,7 +279,7 @@ function setupCreation() {
       name,
       preset,
       format: 2,
-      garden: preset !== 'tahoe',
+      garden: !REGIONAL_ATLASES[preset],
       seaLevel: Number($('#sea-level').value),
       seed: $('#new-seed').value.trim() || randomSeed(),
       created,
@@ -409,13 +432,10 @@ function showSettings() {
   $('#done-settings').onclick = dismiss;
 }
 function showPreview() {
-  if (selected.preset === 'tahoe') {
-    openModal(
-      'preview',
-      '<div id="large-survey" class="enlarged-survey"></div>',
-      'Lake Tahoe relief map',
-    );
-    disposeAtlas = mountSurveyPreview($('#large-survey'));
+  const region = REGIONAL_ATLASES[selected.preset];
+  if (region) {
+    openModal('preview', '<div id="large-survey" class="enlarged-survey"></div>', region.title);
+    disposeAtlas = mountSurveyPreview($('#large-survey'), region);
     return;
   }
   openModal(
@@ -582,7 +602,7 @@ async function launch() {
       world.format === 2
         ? store.loadPlayer(world.id).then((player) => ({ player }))
         : store.loadSession(world.id),
-      world.preset === 'tahoe' ? loadTahoeSurvey() : null,
+      world.preset === 'tahoe' ? loadTahoeSurvey() : world.preset === 'luma' ? portoLuma() : null,
     ]);
     activeWorld = world;
     $('#hud-world').textContent = world.name;
@@ -689,7 +709,12 @@ const ready = async () => {
       .sort((a, b) => b.created - a.created),
     ...starters,
   ];
-  select(worlds.find((w) => w.id === readPreference('selected', starters[0].id)) || starters[0]);
+  const linked = new URLSearchParams(location.search).get('world');
+  select(
+    worlds.find((w) => w.id === linked) ??
+      worlds.find((w) => w.id === readPreference('selected', starters[0].id)) ??
+      starters[0],
+  );
   $('#create-world').onclick = setupCreation;
   $('#launch').onclick = launch;
 };

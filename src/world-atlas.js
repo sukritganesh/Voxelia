@@ -1,19 +1,17 @@
-import { TAHOE_BOUNDS, TAHOE_LANDMARKS } from './tahoe-terrain.js';
 import { atlasPoint, mountAtlasMap } from './atlas-map.js';
-
-const landmarks = TAHOE_LANDMARKS.map((site, i) => ({ ...site, symbol: String(i + 1) }));
+import { REGIONAL_ATLASES } from './regional-atlas.js';
 
 // The launcher thumbnail uses the same north-up footprint as the interactive atlas.
-export function mountSurveyPlate(host) {
+export function mountSurveyPlate(host, region) {
   host.innerHTML = `<div class="survey-plate"><div class="survey-sheet">
-    <div class="survey-map"><img src="./assets/tahoe/overview.webp" alt="Shaded relief of Lake Tahoe, the lakebed and surrounding ridges">
-    <span class="map-north" aria-label="North is up">↑ N</span><span class="map-scale">10 km</span></div></div>
-    <div class="survey-key"><div class="survey-location">California / Nevada</div><h3>Basin relief</h3>
-    <div class="survey-stops"></div><div class="map-extent">Survey extent<br><strong></strong></div></div></div>`;
-  const { minX, maxX, minZ, maxZ } = TAHOE_BOUNDS;
+    <div class="survey-map"><img src="${region.images[0].src}" alt="${region.images[0].alt}">
+    <span class="map-north" aria-label="North is up">↑ N</span><span class="map-scale">${region.scale / 1000} km</span></div></div>
+    <div class="survey-key"><div class="survey-location">${region.location}</div><h3>${region.layerName}</h3>
+    <div class="survey-stops"></div><div class="map-extent">${region.extent}<br><strong></strong></div></div></div>`;
+  const { minX, maxX, minZ, maxZ } = region.bounds;
   host.style.setProperty('--map-ratio', (maxX - minX) / (maxZ - minZ));
   const map = host.querySelector('.survey-map');
-  for (const site of landmarks) {
+  for (const site of region.sites) {
     const pin = document.createElement('span'),
       entry = document.createElement('span');
     pin.className = 'map-pin';
@@ -28,30 +26,29 @@ export function mountSurveyPlate(host) {
     map.append(pin);
     host.querySelector('.survey-stops').append(entry);
   }
-  host.querySelector('.map-scale').style.width = (100 * 10000) / (maxX - minX) + '%';
+  host.querySelector('.map-scale').style.width = (100 * region.scale) / (maxX - minX) + '%';
   host.querySelector('.map-extent strong').textContent =
     ((maxX - minX) / 1000).toFixed(1) + ' × ' + ((maxZ - minZ) / 1000).toFixed(1) + ' km';
 }
 
-export function mountSurveyPreview(host) {
-  host.innerHTML =
-    '<h2>Lake Tahoe relief map</h2><div class="atlas-preview-map"></div><p class="preview-caption" aria-live="polite"></p>';
+export function mountSurveyPreview(host, region) {
+  host.innerHTML = `<h2>${region.title}</h2><div class="atlas-preview-map"></div><p class="preview-caption" aria-live="polite"></p>`;
   const caption = host.querySelector('.preview-caption');
-  caption.textContent = 'Lake Tahoe Basin · California / Nevada';
+  caption.textContent = region.caption;
   const map = mountAtlasMap(host.querySelector('.atlas-preview-map'), {
-    relief: true,
+    region,
     onSelect(site) {
       caption.textContent = [site.name, `X ${site.x} · Z ${site.z}`].filter(Boolean).join(' · ');
       map.select(site);
     },
   });
-  map.setSites(landmarks);
+  map.setSites(region.sites);
   return map.dispose;
 }
 
 export function mountTravelPanel(host, game, world, store, resume) {
-  const survey = world.preset === 'tahoe';
-  const builtins = survey ? landmarks : [];
+  const region = REGIONAL_ATLASES[world.preset];
+  const builtins = region?.sites ?? [];
   const pos = game.worldPosition();
   host.innerHTML = `<section class="atlas-panel">
     <header class="atlas-title"><h2>World atlas</h2><span></span></header>
@@ -69,7 +66,7 @@ export function mountTravelPanel(host, game, world, store, resume) {
           <div class="atlas-point-actions"><button type="submit" class="btn" disabled>Save point</button>
           <button type="button" data-action="remove" class="atlas-link" hidden>Remove point</button></div>
         </form><div class="atlas-status" role="status"></div></section>
-      ${survey ? '<section class="atlas-places"><h3>Survey landmarks</h3><div class="atlas-survey-list"></div></section>' : ''}
+      ${region ? `<section class="atlas-places"><h3>${region.legend}</h3><div class="atlas-survey-list"></div></section>` : ''}
     </aside></div></section>`;
   const panel = host.querySelector('.atlas-panel');
   panel.querySelector('.atlas-title span').textContent = world.name;
@@ -87,7 +84,7 @@ export function mountTravelPanel(host, game, world, store, resume) {
     pointsLoaded = false,
     disposed = false;
   const map = mountAtlasMap(panel.querySelector('.atlas-map-host'), {
-    relief: survey,
+    region,
     position: pos,
     onSelect: (site) => select(site),
   });
@@ -125,7 +122,7 @@ export function mountTravelPanel(host, game, world, store, resume) {
     list(panel.querySelector('.atlas-saved-list'), saved);
     map.setSites([...builtins, ...saved]);
   }
-  if (survey) list(panel.querySelector('.atlas-survey-list'), builtins);
+  if (region) list(panel.querySelector('.atlas-survey-list'), builtins);
   select(pos);
   refresh();
   panel.querySelector('[data-action="here"]').onclick = () => select(pos, true);
