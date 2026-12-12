@@ -1,6 +1,6 @@
 # Voxelia
 
-A single-player voxel sandbox for the desktop browser. Explore river valleys, climb snowy ridgelines, and build with one-metre cubes. New worlds span **10²⁰ × 2,048 × 10²⁰ metres** along X, Y and Z. The Lake Tahoe Basin starter recreates a surveyed landscape at that same metre scale.
+A single-player voxel sandbox for the desktop browser. Explore river valleys, climb snowy ridgelines, and build with one-metre cubes. New worlds span **10²⁰ × 2,048 × 10²⁰ metres** along X, Y and Z. Lake Tahoe Basin recreates a surveyed landscape at that scale. Porto Luma is an original tropical canal city with furnished buildings and a playable outer coast.
 
 ![View across Emerald Bay and Fannette Island from the playable Tahoe world](docs/images/tahoe-basin.webp)
 
@@ -27,6 +27,12 @@ npm start
 ```
 
 Open [Voxelia on your computer](http://127.0.0.1:4173). Select **Lake Tahoe Basin → Launch world** to explore the survey. For a procedural landscape, choose **Create world**, enter a name, and pick a preset. The shoreline defaults to 64 metres above the floor. Raise it for deeper underground builds. The seed, preset and sea level reproduce the same landscape. The three classic starters and previously saved worlds retain their original 4,096 × 256 × 4,096 geography.
+
+### Explore Porto Luma
+
+Select **Porto Luma → Launch world** to arrive on the Grand Canal. Walk down the wooden steps to board the mahogany runabout, or use **M → Palm Avenue Motor Court → Travel here** for a hatchback. The city occupies a flat two-mile square within an eight-mile-square region of ocean, islands and countryside. [Porto Luma map and visitor guide](docs/porto-luma.md)
+
+![The Grand Canal, the tide tower and painted waterfront palazzi in Voxelia](assets/luma/grand-canal.webp)
 
 ### Explore Lake Tahoe
 
