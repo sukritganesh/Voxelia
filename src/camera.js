@@ -1,5 +1,5 @@
-import { overlapsPanel } from './airfield-materials.js';
-import { MATERIALS, WORLD_HEIGHT, WORLD_SIZE } from './terrain.js';
+import { cellOverlapsBody } from './step-collision.js';
+import { WORLD_HEIGHT, WORLD_SIZE } from './terrain.js';
 
 export function viewBasis(yaw, pitch) {
   const s = Math.sin(yaw),
@@ -24,11 +24,8 @@ function cameraFits(store, x, y, z) {
   for (let cy = Math.floor(y - radius); cy <= Math.floor(y + radius); cy++) {
     for (let cz = Math.floor(z - radius); cz <= Math.floor(z + radius); cz++) {
       for (let cx = Math.floor(x - radius); cx <= Math.floor(x + radius); cx++) {
-        const material = MATERIALS[store.at(cx, cy, cz)];
-        if (
-          material.solid &&
-          overlapsPanel(material, x - cx, z - cz, radius, y - cy - radius, y - cy + radius)
-        ) return false;
+        if (cellOverlapsBody(store, store.at(cx, cy, cz), cx, cy, cz, x, y - radius, z,
+            radius, 2 * radius)) return false;
       }
     }
   }

@@ -1,4 +1,6 @@
 import { traceCells } from './voxel-ray.js';
+import { architectureVariant } from './architecture-catalog.js';
+import { cellOverlapsBody, CONTACT_EPSILON, walkingSurface } from './step-collision.js';
 import { overlapsPanel } from './airfield-materials.js';
 import { FluidSimulation, sampleFluid } from './fluids.js';
 import { fluidInfo } from './fluid-catalog.js';
@@ -7,7 +9,6 @@ import { Minecarts } from './rails.js';
 import { WorldWind } from './wind.js';
 import { WorldClock, formatTime } from './world-clock.js';
 import {
-  fixtureBoxes,
   objectCells,
   placementCells,
   inBounds,
@@ -56,12 +57,11 @@ export function flightSpeed(value) {
     ? Math.min(FLIGHT_SPEED.max, Math.max(FLIGHT_SPEED.min, Math.round(value)))
     : FLIGHT_SPEED.default;
 }
-// The collision solver can settle a few micrometres inside a block face.
-const CONTACT_EPSILON = 0.00001;
 const HALF_WIDTH = 0.29,
   HEIGHT = 1.76,
   EYE = 1.59;
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+const isHinged = (m) => m?.architecture === 'door' || m?.architecture === 'trapdoor';
 const keysUsed = new Set([
   'KeyW',
   'KeyA',
@@ -263,7 +263,10 @@ export class Game {
     this.boats = new Boats(this.store, saved?.boats, this.terrain.town?.moored);
     this.cars = new Cars(this.store, saved?.cars, this.terrain.town?.parked);
     this.minecarts = new Minecarts(this.store, saved?.minecarts);
-    this.aircraft = new AircraftFleet(this.store, saved?.aircraft);
+    this.aircraft = new AircraftFleet(
+      this.store,
+      saved?.aircraft ?? { planes: this.terrain.town?.aircraft },
+    );
     this.fires = this.store.fires = new Fires(this.store, saved?.fires);
     this.tools = new FieldTools(this.store, saved?.projectiles);
     this.throwPower = Number.isInteger(saved?.throwPower)
@@ -384,7 +387,8 @@ export class Game {
         !this.riding() &&
         !this.loading &&
         this.hotbar[this.slot].action === 'arrow' &&
-        e.button === 2
+        e.button === 2 &&
+        !isHinged(MATERIALS[this.getTarget()?.id])
       ) {
         this.bowDraw = performance.now();
         if (!this.locked) this.drag = { x: e.clientX, y: e.clientY, button: 2, travel: 0 };
@@ -464,6 +468,7 @@ export class Game {
       const target = this.getTarget();
       const mount = this.wildlife.pick(eyes, view, target?.distance);
       if (!mount && MATERIALS[target?.id]?.sign) return this.openSign(target);
+      if (!mount && isHinged(MATERIALS[target?.id])) return this.toggleHinge(target);
       changed =
         (mount && this.wildlife.mount(mount, p)) ||
         this.cars?.interact(p) ||
@@ -484,6 +489,25 @@ export class Game {
   openSign(target) {
     this.editingSign = target;
     this.pause('sign');
+    return false;
+  }
+
+  toggleHinge({ x, y, z, id }) {
+    const material = MATERIALS[id];
+    const parts = objectCells(x, y, z, id);
+    // A saved edit can replace just one half of a procedurally generated door.
+    // Never overwrite that edit when another player interaction reaches its mate.
+    if (!parts.every((p) => this.store.at(p.x, p.y, p.z) === p.id)) return false;
+    const moved = parts.map((part) => ({
+      ...part,
+      id: architectureVariant(part.id, { open: !material.open }),
+    }));
+    if (moved.some((part) => this.fixtureOverlapsPlayer(part))) {
+      this.options.onNotice?.('Step clear to swing it.');
+      return false;
+    }
+    for (const part of moved) this.editCell(part.x, part.y, part.z, part.id);
+    this.flushEdits();
     return false;
   }
 
@@ -805,6 +829,21 @@ export class Game {
       });
   }
 
+  fixtureOverlapsPlayer({ x, y, z, id }, player = this.player) {
+    return cellOverlapsBody(
+      this.store,
+      id,
+      x,
+      y,
+      z,
+      player.x,
+      player.y,
+      player.z,
+      HALF_WIDTH,
+      HEIGHT,
+    );
+  }
+
   collides({ x, y, z }, includeAnimals = true) {
     const bounds = this.pageBounds;
     if (
@@ -834,26 +873,19 @@ export class Game {
     ) {
       for (let cz = Math.floor(z - HALF_WIDTH); cz <= Math.floor(z + HALF_WIDTH); cz++) {
         for (let cx = Math.floor(x - HALF_WIDTH); cx <= Math.floor(x + HALF_WIDTH); cx++) {
-          const material = MATERIALS[this.store.at(cx, cy, cz)];
-          if (material.id === BLOCK.FENCE || (material.shaped && material.solid)) {
-            const boxes = fixtureBoxes(material.id, this.store, cx, cy, cz);
-            if (
-              boxes.some(
-                ({ lo, hi }) =>
-                  x + HALF_WIDTH > cx + lo[0] &&
-                  x - HALF_WIDTH < cx + hi[0] &&
-                  y + HEIGHT > cy + lo[1] + CONTACT_EPSILON &&
-                  y < cy + hi[1] - CONTACT_EPSILON &&
-                  z + HALF_WIDTH > cz + lo[2] &&
-                  z - HALF_WIDTH < cz + hi[2],
-              )
-            )
-              return true;
-            continue;
-          }
           if (
-            material.solid &&
-            overlapsPanel(material, x - cx, z - cz, HALF_WIDTH, y - cy, y + HEIGHT - cy)
+            cellOverlapsBody(
+              this.store,
+              this.store.at(cx, cy, cz),
+              cx,
+              cy,
+              cz,
+              x,
+              y,
+              z,
+              HALF_WIDTH,
+              HEIGHT,
+            )
           )
             return true;
         }
@@ -867,12 +899,40 @@ export class Game {
     );
   }
 
-  move(axis, amount) {
+  // Only follow half-metre ledges belonging to stairs or a closed hatch.
+  // Check headroom on both sides of the riser before raising the player.
+  walkStep(fromX, fromZ, ascending) {
+    const p = this.player,
+      y = p.y;
+    const tol = 0.001,
+      reach = 0.5 + tol;
+    const surface = walkingSurface(
+      this.store,
+      p.x,
+      p.z,
+      HALF_WIDTH,
+      ascending ? y + tol : y - reach,
+      ascending ? y + reach : y + tol,
+    );
+    if (!surface || Math.abs(surface.top - y) <= tol) return false;
+    if (
+      !surface.step &&
+      !walkingSurface(this.store, fromX, fromZ, HALF_WIDTH, y - tol, y + tol)?.step
+    )
+      return false;
+    if (ascending && this.collides({ x: fromX, y: surface.top, z: fromZ })) return false;
+    if (this.collides({ x: p.x, y: surface.top, z: p.z })) return false;
+    p.y = surface.top;
+    if (!this.reducedMotion) this.eyeOffset = clamp((this.eyeOffset ?? 0) + y - p.y, -0.42, 0.1);
+    return true;
+  }
+
+  move(axis, amount, walk = false) {
     if (!amount) return true;
     // Test intermediate cells when high-speed flight and a blast coincide.
     while (Math.abs(amount) > 0.5) {
       const segment = 0.5 * Math.sign(amount);
-      if (!this.move(axis, segment)) return false;
+      if (!this.move(axis, segment, walk)) return false;
       amount -= segment;
     }
     const p = this.player,
@@ -889,6 +949,8 @@ export class Game {
         !this.cars?.blocksPlayer(p)
       )
         return true;
+    } else if (walk && this.walkStep(axis === 'x' ? from : p.x, axis === 'z' ? from : p.z, true)) {
+      return true;
     }
     let clear = 0,
       hit = 1;
@@ -960,13 +1022,23 @@ export class Game {
       cz = Math.cos(p.yaw);
     this.running = sprint && !swim && !this.flying && !!(ahead || strafe);
     const kick = this.knockback;
+    const walk =
+      this.grounded &&
+      !this.flying &&
+      !swim &&
+      !!(ahead || strafe) &&
+      !(this.velocity > 0 || kick?.y > 0);
+    const fromX = p.x,
+      fromZ = p.z;
     const clearX = this.move(
       'x',
       (((ahead * sx + strafe * cz) * speed) / norm + (liquid?.currentX ?? 0) + (kick?.x ?? 0)) * dt,
+      walk,
     );
     const clearZ = this.move(
       'z',
       (((strafe * sx - ahead * cz) * speed) / norm + (liquid?.currentZ ?? 0) + (kick?.z ?? 0)) * dt,
+      walk,
     );
     if (this.flying) {
       if (!this.move('y', ((lift * speed) / norm + (kick?.y ?? 0)) * dt) && kick) kick.y = 0;
@@ -984,7 +1056,14 @@ export class Game {
         this.velocity = Math.max(this.velocity - 23 * dt, -34);
       }
       const vertical = this.velocity + (liquid?.currentY ?? 0) + (kick?.y ?? 0);
-      const moved = this.move('y', vertical * dt);
+      const fromY = p.y;
+      let moved = this.move('y', vertical * dt);
+      if (walk && moved && vertical < 0 && (p.x !== fromX || p.z !== fromZ)) {
+        const fallingY = p.y;
+        p.y = fromY;
+        if (this.walkStep(fromX, fromZ, false)) moved = false;
+        else p.y = fallingY;
+      }
       this.grounded = !moved && vertical < 0;
       if (!moved) {
         this.velocity = 0;
@@ -1075,13 +1154,15 @@ export class Game {
 
   removeAt({ x, y, z, id }) {
     // Remove the companion only if it still belongs to this fixture.
-    for (const cell of objectCells(x, y, z, id))
-      if (inBounds(cell, this.store) && this.store.at(cell.x, cell.y, cell.z) === cell.id) {
-        this.editCell(cell.x, cell.y, cell.z, BLOCK.AIR);
-        if (supportsAttachment(cell.id))
-          for (const attached of attachedCells(this.store, cell.x, cell.y, cell.z))
-            this.editCell(attached.x, attached.y, attached.z, BLOCK.AIR);
-      }
+    const parts = objectCells(x, y, z, id).filter(
+      (cell) => inBounds(cell, this.store) && this.store.at(cell.x, cell.y, cell.z) === cell.id,
+    );
+    for (const cell of parts) {
+      if (supportsAttachment(cell.id))
+        for (const attached of attachedCells(this.store, cell.x, cell.y, cell.z))
+          this.removeAt(attached);
+      this.editCell(cell.x, cell.y, cell.z, BLOCK.AIR);
+    }
   }
 
   canPlace(cell) {
@@ -1096,6 +1177,7 @@ export class Game {
     }
     const p = this.player,
       { x, y, z } = cell;
+    if (material.architecture) return !this.fixtureOverlapsPlayer(cell);
     return !(
       material.solid &&
       overlapsPanel(material, p.x - x, p.z - z, HALF_WIDTH, p.y - y, p.y + HEIGHT - y) &&
@@ -1115,7 +1197,16 @@ export class Game {
     const eyes = this.getEye(),
       view = this.getView(eyes);
     const tool = this.hotbar[this.slot];
-    const target = pickBlock(this.store, eyes, view, !!fluidInfo(tool.id) || !!tool.boat);
+    const target = pickBlock(
+      this.store,
+      eyes,
+      view,
+      !!fluidInfo(tool.id) || !!tool.boat || tool.aircraft === 'floatplane',
+    );
+    if (button === 2 && isHinged(MATERIALS[target?.id])) {
+      if (!repeating) this.toggleHinge(target);
+      return false;
+    }
     if (target && MATERIALS[target.id].sign && button === 2 && !repeating) {
       return this.openSign(target);
     }
@@ -1140,15 +1231,21 @@ export class Game {
     }
     if (button === 2 && (tool.boat || tool.aircraft)) {
       if (repeating) return false;
+      const aircraftCell =
+        tool.aircraft === 'floatplane' && fluidInfo(target?.id)?.kind === 'water'
+          ? { x: target.x, y: target.y + 1, z: target.z }
+          : target?.previous;
       const spawned = tool.boat
         ? target && this.boats.spawn(tool.boat, target, this.player)
-        : target?.previous && this.aircraft.spawn(tool.aircraft, target.previous, this.player);
+        : aircraftCell && this.aircraft.spawn(tool.aircraft, aircraftCell, this.player);
       if (spawned) this.save();
       else
         this.options.onNotice?.(
           tool.boat
             ? 'Choose open water or clear ground with room for the hull.'
-            : 'Aim at level, clear ground with room for both wings.',
+            : tool.aircraft === 'floatplane'
+              ? 'Choose open water with room for both floats and wings.'
+              : 'Aim at level, clear ground with room for both wings.',
         );
       return false;
     }
@@ -1175,6 +1272,7 @@ export class Game {
         else this.options.onNotice?.('Choose clear, dry ground with room for the animal.');
         return false;
       }
+      target.point = view.eye.map((v, i) => v + view.basis.forward[i] * target.distance);
       const cells = placementCells(cell.x, cell.y, cell.z, tool.id, this.player.yaw, target);
       if (!cells.length || !cells.every((part) => this.canPlace(part))) return false;
       for (const part of cells) this.editCell(part.x, part.y, part.z, part.id);
@@ -1184,6 +1282,8 @@ export class Game {
   }
 
   toolHint(tool) {
+    if (tool.architecture === 'stairs') return 'Right-click to place · steps rise away from you';
+    if (isHinged(tool)) return 'Aim near a tile edge · right-click to place';
     if (tool.species) return 'Right-click clear ground to spawn';
     if (tool.boat) return 'Right-click water or clear ground to launch';
     if (tool.car) return 'Right-click clear ground to park';
@@ -1192,6 +1292,7 @@ export class Game {
       return this.bowDraw == null
         ? 'Hold right mouse to draw · release to shoot'
         : `Draw ${Math.min(100, Math.round((performance.now() - this.bowDraw) / 9))}% · release to shoot`;
+    if (tool.aircraft === 'floatplane') return 'Right-click open water to launch';
     if (tool.aircraft) return 'Right-click level ground to spawn';
     if (tool.action === 'fire') return 'Right-click to light · B to extinguish fires in view';
     if (tool.action === 'rocket') return 'Right-click to launch';
@@ -1207,12 +1308,14 @@ export class Game {
       return 'Waiting for saved terrain · ' + (this.boats.aboard ? 'X to disembark' : 'G to exit');
     if (this.cars?.rider) return this.cars.hint(this.player);
     if (this.minecarts?.rider) return this.minecarts.hint(this.player);
-    if (this.aircraft.pilot)
+    if (this.aircraft.pilot) {
+      const spec = AIRCRAFT_TYPES[this.aircraft.pilot.type];
+      const action = spec.payload ? 'LMB tracers · RMB ' + spec.payload + ' · ' : '';
+      const slow = spec.floats ? 'Space idle on water' : 'Space brakes';
       return (
-        (AIRCRAFT_TYPES[this.aircraft.pilot.type].payload
-          ? 'LMB tracers · RMB ' + AIRCRAFT_TYPES[this.aircraft.pilot.type].payload + ' · '
-          : '') + 'W/S power · A/D bank · mouse or ↑/↓ pitch · ←/→ rudder · Space brakes · G exit'
+        action + 'W/S power · A/D bank · mouse or ↑/↓ pitch · ←/→ rudder · ' + slow + ' · G exit'
       );
+    }
     if (this.wildlife.ridden)
       return this.wildlife.ridden.species + ' · WASD ride · Shift canter · Space jump · G dismount';
     if (this.boats.aboard) return this.boats.hint(this.player);
@@ -1230,7 +1333,10 @@ export class Game {
         ? animal.species + ' · G to ride · P to pester · click to dismiss'
         : animal.species + ' · approach on clear ground to ride';
     if (animal) return animal.species + ' · P to pester · click to dismiss';
-    if (MATERIALS[target?.id]?.sign) return 'Sign · G or right-click to write';
+    const material = MATERIALS[target?.id];
+    if (isHinged(material))
+      return material.name + ' · right-click to ' + (material.open ? 'close' : 'open');
+    if (material?.sign) return 'Sign · G or right-click to write';
     if (target?.id === BLOCK.TNT) return 'TNT · R to prime';
     return target ? MATERIALS[target.id].name : null;
   }
@@ -1286,7 +1392,12 @@ export class Game {
     const target =
       this.aircraft.pilot || this.boats.atHelm || this.minecarts?.rider || this.cars?.rider
         ? null
-        : pickBlock(this.store, eyes, view, !!fluidInfo(tool.id) || !!tool.boat);
+        : pickBlock(
+            this.store,
+            eyes,
+            view,
+            !!fluidInfo(tool.id) || !!tool.boat || tool.aircraft === 'floatplane',
+          );
     const submerged = sampleFluid(this.store, ...view.eye)?.kind === 'water';
     this.wildlife.update(simulationTime, this.player);
     const lighting = this.clock.lighting();
@@ -1358,7 +1469,13 @@ export class Game {
           altitude: Math.round(pilot.y + (this.options.survey?.datum ?? 0)),
           climb: Math.round(60 * pilot.speed * Math.sin(pilot.path)),
           throttle: Math.round(100 * pilot.throttle),
-          state: pilot.grounded ? 'On ground' : pilot.stall ? 'Stall' : 'Airborne',
+          state: pilot.grounded
+            ? AIRCRAFT_TYPES[pilot.type].floats
+              ? 'On water'
+              : 'On ground'
+            : pilot.stall
+              ? 'Stall'
+              : 'Airborne',
         },
         activity: this.activityHint(),
         toolHint: this.riding() ? '' : this.toolHint(tool),
