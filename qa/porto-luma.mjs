@@ -75,6 +75,37 @@ export async function verifyPortoLuma(browser) {
     await mode.filter({ hasText: 'W/S drive' }).waitFor({ state: 'hidden' });
 
     await travel('Hibiscus Bay Jetty');
+    // Face east along the jetty, then step off its south side and swim
+    // toward the floatplane. Follow the live HUD across frame rates.
+    await hold(['w'], () =>
+      page.waitForFunction(
+        () =>
+          Number(document.querySelector('#hud-position').textContent.match(/X (-?\d+)/)?.[1]) >=
+          565,
+      ),
+    );
+    await hold(['d'], () =>
+      page.waitForFunction(
+        () =>
+          Number(document.querySelector('#hud-position').textContent.match(/Z (-?\d+)/)?.[1]) >=
+          -3355,
+      ),
+    );
+    await mode.filter({ hasText: 'Pilot Highwing 172 Floatplane' }).waitFor();
+    await page.keyboard.press('g');
+    const panel = page.locator('#flight-panel');
+    await panel.waitFor();
+    await panel.locator('#flight-name').filter({ hasText: 'Highwing 172 Floatplane' }).waitFor();
+    await panel.locator('#flight-state').filter({ hasText: 'On water' }).waitFor();
+    await mode.filter({ hasText: 'Space idle on water' }).waitFor();
+    const view = page.locator('#view-label');
+    assert.equal(await view.innerText(), 'Third person');
+    await page.keyboard.press('v');
+    await view.filter({ hasText: 'First person' }).waitFor();
+    await page.keyboard.press('v');
+    await view.filter({ hasText: 'Third person' }).waitFor();
+    await page.keyboard.press('g');
+    await panel.waitFor({ state: 'hidden' });
     await page.keyboard.press('e');
     const palette = page.getByRole('dialog', { name: 'Material palette' });
     await palette.getByRole('button', { name: 'Furniture', exact: true }).click();
@@ -83,7 +114,7 @@ export async function verifyPortoLuma(browser) {
     await page.locator('#hud-material').filter({ hasText: 'Kitchen sink' }).waitFor();
     assert.deepEqual(errors, []);
     console.log(
-      'Passed Porto Luma launch, walking the Grand Canal pier, boarding a runabout, driving a hatchback, traveling to the outer coast and equipping furniture.',
+      'Passed Porto Luma launch, Grand Canal runabout, hatchback drive, Hibiscus Bay floatplane boarding and camera views, and furniture selection.',
     );
   } catch (error) {
     const state = await page.evaluate(() => ({
