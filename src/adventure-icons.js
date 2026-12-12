@@ -66,6 +66,15 @@ export function adventureIcon({ boat, aircraft, car, action, color }) {
     );
   }
   if (aircraft) {
+    if (aircraft === 'floatplane')
+      return (
+        path(color, 'M2 10h3l4 6 14-3 5 2v3l-17 3-8-3z') +
+        path('#91b9c2', 'M14 15l2-4h6l2 3z') +
+        path('#c99155', 'M7 8h18v3H10z') +
+        path('#475c63', 'M28 10h1v12h-1zM9 20h2l2 4h-2zm9-1h2l2 4h-2z') +
+        path('#a6b9b7', 'M8 22l14-2h6l-3 3-13 1z') +
+        path('#507b80', 'M5 25l15-2h8l-4 4-14 1z')
+      );
     if (aircraft === 'jet')
       return (
         path(color, 'M16 1l3 8v4l11 9v3l-10-3 4 6-1 2-6-3h-2l-6 3-1-2 4-6-10 3v-3l11-9V9z') +

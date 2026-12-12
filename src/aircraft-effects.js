@@ -20,6 +20,16 @@ const profiles = {
     scale: 1.02,
     delay: 0.12,
   },
+  floatplane: {
+    sources: [
+      [0, -0.22],
+      [-0.1, 0.15],
+      [0.1, 0.15],
+    ],
+    debris: [0.62, 0.76, 0.72],
+    scale: 0.85,
+    delay: 0.13,
+  },
   trainer: {
     sources: [
       [0, -0.22],

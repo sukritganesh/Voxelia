@@ -54,10 +54,15 @@ for (const { types, fleet: Fleet, field, store } of templates) {
       let draw = 0;
       t.mock.method(Math, 'random', () => draw);
       const finishes = new Set();
-      const stockOnly = types === AIRCRAFT_TYPES && !['trainer', 'monoplane'].includes(type);
+      const stockOnly =
+        types === AIRCRAFT_TYPES && !['trainer', 'monoplane', 'floatplane'].includes(type);
+      const surface =
+        type === 'floatplane'
+          ? { height: 256, at: (_x, y) => (y < 20 ? BLOCK.WATER : BLOCK.AIR) }
+          : store;
       for (let index = 0; index < 4; index++) {
         draw = (index + 0.5) / 4;
-        const fleet = new Fleet(store);
+        const fleet = new Fleet(surface);
         const item = fleet.spawn(type, hit, player);
         const expected = stockOnly ? 0 : index;
         assert.equal(item.paint, expected);
@@ -65,13 +70,13 @@ for (const { types, fleet: Fleet, field, store } of templates) {
         finishes.add(signature);
         const save = JSON.parse(JSON.stringify(fleet.snapshot()));
         assert.equal(save[field][0].paint, expected);
-        const restored = new Fleet(store, save);
+        const restored = new Fleet(surface, save);
         assert.equal(restored[field][0].paint, expected);
         assert.equal(appearance(restored), signature);
         if (index === 0) {
           for (const legacyPaint of [undefined, -2, '1', 999]) {
             save[field][0].paint = legacyPaint;
-            const old = new Fleet(store, save);
+            const old = new Fleet(surface, save);
             assert.equal(old[field][0].paint, 0);
             assert.equal(appearance(old), signature);
           }

@@ -1,5 +1,22 @@
 import { vehicleModels } from './vehicle-paint.js';
 // Coordinates are metres from the fuselage centre, with the propeller toward -Z.
+const highwing = {
+  name: 'Highwing 172',
+  span: 11.0,
+  length: 8.25,
+  gear: 1.25,
+  stall: 22,
+  cruise: 56,
+  power: 3.7,
+  rollRate: 0.91,
+  pitchRate: 0.48,
+  wing: 1.3,
+  seatZ: -0.57,
+  eye: 0.77,
+  mainZ: 0.32,
+  tailwheel: false,
+};
+
 export const AIRCRAFT_TYPES = Object.freeze({
   biplane: {
     name: 'Harbor Biplane',
@@ -33,21 +50,18 @@ export const AIRCRAFT_TYPES = Object.freeze({
     mainZ: -0.64,
     tailwheel: true,
   },
-  trainer: {
-    name: 'Highwing 172',
-    span: 11.0,
-    length: 8.25,
-    gear: 1.25,
-    stall: 22,
-    cruise: 56,
-    power: 3.7,
-    rollRate: 0.91,
-    pitchRate: 0.48,
-    wing: 1.3,
-    seatZ: -0.57,
-    eye: 0.77,
-    mainZ: 0.32,
-    tailwheel: false,
+  trainer: highwing,
+  floatplane: {
+    ...highwing,
+    name: 'Highwing 172 Floatplane',
+    floats: true,
+    draft: 0.21,
+    gear: 1.78,
+    track: 1.1,
+    stall: 23,
+    cruise: 48,
+    power: 3.5,
+    rollRate: 0.78,
   },
   jet: {
     name: 'F-35 Jet',
@@ -127,6 +141,7 @@ const pilotCoat = color(0x784e35),
 const paint = {
   biplane: [color(0x526963), color(0xd4c49c), color(0x925b37)],
   monoplane: [color(0xb84231), color(0xe6c989), color(0x59423c)],
+  floatplane: [color(0xe5e4d3), color(0xf0e8d3), color(0x28797c)],
   trainer: [color(0xe0e2d9), color(0xe8e7df), color(0x37738b)],
   jet: [color(0x687789), color(0x778595), color(0x465165)],
   mustang: [color(0xc1c9ce), color(0xaab7bd), color(0xa83934)],
@@ -359,6 +374,7 @@ function makeModel(type, scheme) {
       -Math.atan2(x2 - x1, y2 - y1),
     );
   }
+  const enclosed = type === 'trainer' || d.floats;
   const seated = d.payload ? d.eye - 0.685 : 0;
   box(0, seated + 0.25, d.seatZ + 0.1, 0.46, 0.49, 0.29, pilotCoat, 'pilot');
   box(0, seated + 0.645, d.seatZ + 0.075, 0.32, 0.34, 0.31, skin, 'pilot');
@@ -372,12 +388,12 @@ function makeModel(type, scheme) {
   box(0, -0.28, 0.02, 1.02, 0.35, 2.95, body);
   const firewall = Math.min(-1.08, d.seatZ - 1.0);
   box(0, 0.02, (nose + firewall) / 2, 1.14, 0.96, firewall - nose, body);
-  box(0, 0.03, nose + 0.12, 1.22, 1.04, 0.35, type === 'trainer' ? stripe : metal);
+  box(0, 0.03, nose + 0.12, 1.22, 1.04, 0.35, enclosed ? stripe : metal);
   box(0, -0.04, nose - 0.12, 0.34, 0.34, 0.47, metal);
   for (const s of [-1, 1]) {
     box(s * 0.525, 0.04, 0.16, 0.13, 0.62, 2.72, body);
     box(s * 0.595, 0.04, 0.16, 0.018, 0.095, 2.63, stripe);
-    box(s * 0.515, 0.355, 0.16, 0.15, 0.065, 2.72, type === 'trainer' ? body : seat);
+    box(s * 0.515, 0.355, 0.16, 0.15, 0.065, 2.72, enclosed ? body : seat);
   }
   const panelZ = d.seatZ - 0.87;
   box(0, 0.34, panelZ, 0.98, 0.46, 0.14, rubber);
@@ -460,26 +476,47 @@ function makeModel(type, scheme) {
         strut(s * 3.88, -0.4, s * 4.45, d.wing, z, 0.087);
         strut(s * 0.46, 0.34, s * 1.25, d.wing, z, 0.078);
       }
-  } else if (type === 'trainer') {
+  } else if (enclosed) {
     for (const s of [-1, 1]) {
       strut(s * 0.53, -0.33, s * 3.73, d.wing, -0.34, 0.092);
       for (const z of [-1.14, 0.28, 1.19]) box(s * 0.55, 0.795, z, 0.075, 1.02, 0.085, body);
     }
     box(0, d.wing, 0.05, 1.31, 0.15, 2.54, body);
   }
-  const tire = (x, y, z, r) => {
-    box(x, y, z, r * 0.7, r * 2, r * 1.26, rubber);
-    box(x, y, z, r * 0.7, r * 1.28, r * 2, rubber);
-    box(x, y, z, r * 0.75, r * 0.81, r * 0.81, metal);
-  };
-  for (const s of [-1, 1]) {
-    strut(s * 0.4, -0.24, s * 1.21, -d.gear + 0.29, d.mainZ, 0.11);
-    tire(s * 1.22, -d.gear + 0.32, d.mainZ, 0.32);
+  if (d.floats) {
+    // The forward keel ends at the step. The afterbody rises clear of the
+    // water as the aircraft planes, with a hinged rudder at each stern.
+    for (const side of [-1, 1]) {
+      const x = side * d.track;
+      for (const z of [-1.27, 1.02]) {
+        strut(side * 0.43, -0.28, x, -1.22, z, 0.1);
+        if (side === 1) box(0, -1.27, z, 2 * d.track, 0.09, 0.1, metal);
+      }
+      box(x, -1.39, -0.24, 0.69, 0.31, 4.56, body);
+      box(x, -1.53, -0.82, 0.54, 0.29, 3.23, metal);
+      box(x, -1.68, -0.82, 0.29, 0.2, 3.23, metal);
+      box(x, -1.42, -2.73, 0.48, 0.26, 0.48, body);
+      box(x, -1.32, -3.11, 0.28, 0.18, 0.36, body);
+      box(x, -1.47, 1.44, 0.46, 0.26, 1.29, metal);
+      box(x, -1.34, 2.29, 0.39, 0.22, 0.6, body);
+      box(x, -1.53, 2.58, 0.075, 0.42, 0.39, stripe, 'rudder', [x, -1.44, 2.4], 0, 1);
+      box(x + side * 0.35, -1.35, -0.2, 0.028, 0.065, 4.1, stripe);
+    }
+  } else {
+    const tire = (x, y, z, r) => {
+      box(x, y, z, r * 0.7, r * 2, r * 1.26, rubber);
+      box(x, y, z, r * 0.7, r * 1.28, r * 2, rubber);
+      box(x, y, z, r * 0.75, r * 0.81, r * 0.81, metal);
+    };
+    for (const s of [-1, 1]) {
+      strut(s * 0.4, -0.24, s * 1.21, -d.gear + 0.29, d.mainZ, 0.11);
+      tire(s * 1.22, -d.gear + 0.32, d.mainZ, 0.32);
+    }
+    const thirdZ = d.tailwheel ? tail - 0.62 : nose + 0.67;
+    const thirdGear = d.gear - (d.tailwheel ? 0.56 : 0);
+    box(0, -(thirdGear + 0.08) / 2, thirdZ, 0.09, thirdGear - 0.25, 0.11, metal);
+    tire(0, -thirdGear + 0.21, thirdZ, 0.21);
   }
-  const thirdZ = d.tailwheel ? tail - 0.62 : nose + 0.67;
-  const thirdGear = d.gear - (d.tailwheel ? 0.56 : 0);
-  box(0, -(thirdGear + 0.08) / 2, thirdZ, 0.09, thirdGear - 0.25, 0.11, metal);
-  tire(0, -thirdGear + 0.21, thirdZ, 0.21);
   for (const s of [-1, 1]) {
     const hub = [0, 0.0, nose - 0.32];
     box(0, s * 0.62, hub[2], 0.145, 1.2, 0.085, rubber, 'prop', hub);

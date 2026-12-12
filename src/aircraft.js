@@ -1,7 +1,7 @@
 import { savedPaint, spawnPaint } from './vehicle-paint.js';
 import { crashEffects, updateCrashEffects, drawCrashEffects } from './aircraft-effects.js';
 import { AircraftPayloads } from './aircraft-payloads.js';
-import { MATERIALS } from './terrain.js';
+import { BLOCK, MATERIALS } from './terrain.js';
 import { fluidInfo } from './fluid-catalog.js';
 import { overlapsPanel } from './airfield-materials.js';
 import { traceCells } from './voxel-ray.js';
@@ -98,8 +98,26 @@ function makeSensors(type) {
     body.push([-w, -0.32, z], [w, -0.32, z], [0, 0.36, z]);
   }
   body.push([0, 1.13, tail - 0.4], [0, 0, nose - 0.4]);
+  const floats = [];
+  if (d.floats) {
+    // The bow and afterbody rise above the long keel and its planing step.
+    for (const side of [-1, 1]) {
+      for (const [z, rise] of [
+        [-3.03, 0.37],
+        [-2.16, 0],
+        [-1.2, 0],
+        [-0.24, 0],
+        [0.72, 0],
+        [1.6, 0.18],
+        [2.24, 0.33],
+      ]) {
+        for (const edge of [-0.23, 0.23]) floats.push([side * d.track + edge, -d.gear + rise, z]);
+      }
+    }
+  }
   return {
     body,
+    floats,
     wheels: [
       [-(d.track ?? 1.22), -d.gear, d.mainZ],
       [d.track ?? 1.22, -d.gear, d.mainZ],
@@ -111,7 +129,7 @@ const sensors = Object.fromEntries(
   Object.keys(AIRCRAFT_TYPES).map((type) => [type, makeSensors(type)]),
 );
 
-function hit(store, x, y, z) {
+function hit(store, x, y, z, allowWater = false) {
   if (y < 0 || y >= store.height || (store.frame && !store.frame.contains(x, z))) return true;
   const cx = Math.floor(x),
     cy = Math.floor(y),
@@ -119,7 +137,7 @@ function hit(store, x, y, z) {
   const id = store.at(cx, cy, cz),
     fluid = fluidInfo(id);
   return fluid
-    ? y - cy < fluid.height
+    ? !(allowWater && fluid.kind === 'water') && y - cy < fluid.height
     : MATERIALS[id]?.solid &&
         overlapsPanel(MATERIALS[id], x - cx, z - cz, 0.025, y - cy - 0.025, y - cy + 0.025);
 }
@@ -148,15 +166,104 @@ function wheelContact(store, point) {
   return null;
 }
 
+// Find the liquid surface next to each keel sample. Distinguishing shallow
+// water, solid banks and open air lets a slow pontoon nose up to a dock,
+// while an airborne aircraft can cross the same dock at a safe clearance.
+function floatContacts(store, a, axes) {
+  let supported = 0,
+    offset = -Infinity,
+    blocked = false;
+  const floats = sensors[a.type].floats;
+  for (const point of floats) {
+    const [x, y, z] = worldPoint(a, axes, point);
+    if (y < 0 || (store.frame && !store.frame.contains(x, z))) {
+      blocked = true;
+      continue;
+    }
+    const bx = Math.floor(x),
+      bz = Math.floor(z);
+    for (let by = Math.floor(y + 0.43); by >= Math.floor(y - 1.65); by--) {
+      const id = store.at(bx, by, bz),
+        m = MATERIALS[id],
+        fluid = fluidInfo(id);
+      if (m?.solid) {
+        if (
+          y + 0.28 > by &&
+          y < by + 1 &&
+          overlapsPanel(m, x - bx, z - bz, 0.025, y - by, y + 0.28 - by)
+        )
+          blocked = true;
+        if (y + 0.28 > by) break;
+        continue;
+      }
+      if (!fluid) continue;
+      const line = by + fluid.height,
+        immersion = line - y;
+      // A thin run of flowing water on bare ground cannot support the floats.
+      const adequate = fluid.height >= 0.4 || fluidInfo(store.at(bx, by - 1, bz))?.kind === 'water';
+      if (fluid.kind === 'water' && !fluid.falling && adequate) {
+        supported++;
+        offset = Math.max(offset, immersion);
+      } else if (immersion >= 0) blocked = true;
+      break;
+    }
+  }
+  return { full: supported === floats.length, offset, blocked };
+}
+
+// Draft decreases as the hulls plane. Snap to the surface only at initial
+// placement; underway the damped correction also follows small water-level changes.
+function floatDraft(a) {
+  const spec = AIRCRAFT_TYPES[a.type];
+  return spec.draft - 0.15 * clamp(a.speed / spec.stall, 0, 1);
+}
+
+function settleFloats(store, a, axes, wasGrounded, old, oldYaw, dt) {
+  const { full, offset, blocked } = floatContacts(store, a, axes);
+  const onBank = wasGrounded && offset > -0.75 && !full;
+  if (blocked || onBank || bodyHits(store, a, axes)) {
+    if (!wasGrounded || a.speed > 4.5) return old;
+    [a.x, a.y, a.z] = old;
+    a.yaw = oldYaw;
+    a.speed = a.pitch = a.path = a.bank = 0;
+    a.grounded = true;
+    return null;
+  }
+  if (full && offset >= (wasGrounded ? -0.75 : -0.015)) {
+    if (!a.grounded && a.path > 0) return null;
+    if (
+      !wasGrounded &&
+      (a.speed * Math.sin(a.path) < -3.0 ||
+        Math.abs(a.bank) > 0.15 ||
+        a.pitch < -0.07 ||
+        a.pitch > 0.28 ||
+        a.speed > AIRCRAFT_TYPES[a.type].stall * 1.85)
+    )
+      return old;
+    a.grounded = true;
+    a.path = 0;
+    a.stall = false;
+    a.y += (offset - floatDraft(a)) * (1 - Math.exp(-12 * dt));
+  } else if (a.grounded) {
+    a.grounded = false;
+    a.path = 0;
+  } else if (offset > 0.48) {
+    // One hull has dug into a shoreline while the other is still airborne.
+    return old;
+  }
+  return null;
+}
+
 function bodyHits(store, a, axes) {
   for (const p of sensors[a.type].body) if (hit(store, ...worldPoint(a, axes, p))) return true;
   return false;
 }
 
-function clearPerson(store, x, y, z) {
+function clearPerson(store, x, y, z, allowWater = false) {
   for (const dx of [-0.29, 0.29])
     for (const dz of [-0.29, 0.29])
-      for (const dy of [0.01, 0.85, 1.75]) if (hit(store, x + dx, y + dy, z + dz)) return false;
+      for (const dy of [0.01, 0.85, 1.75])
+        if (hit(store, x + dx, y + dy, z + dz, allowWater)) return false;
   return true;
 }
 
@@ -182,14 +289,25 @@ function aerodynamics(a, dt, keys) {
   a.prop = (a.prop + dt * (7 + a.engine * 72)) % TAU;
   const effectiveness = clamp(a.speed / d.stall, 0.18, 1.28);
   if (a.grounded) {
-    const brake = keys.has('Space') ? 6.3 : 0;
+    if (d.floats && keys.has('Space')) a.engine = a.throttle = 0;
+    const brake = !d.floats && keys.has('Space') ? 6.3 : 0;
+    // Displacement drag peaks before the pontoons climb onto the step;
+    // even at idle the hulls shed speed much faster than tires on a runway.
+    const resistance = d.floats
+      ? 0.22 + 0.065 * a.speed + 0.52 * Math.exp(-((a.speed - 7) ** 2) / 17)
+      : 0.25;
     a.speed = Math.max(
       0,
       a.speed +
-        dt * (d.power * a.engine - 0.25 - brake - d.power * 0.8 * (a.speed / d.cruise) ** 2),
+        dt * (d.power * a.engine - resistance - brake - d.power * 0.8 * (a.speed / d.cruise) ** 2),
     );
-    a.yaw += (a.rudder + 0.55 * a.stickRoll) * clamp(a.speed * 0.14, 0, 0.72) * dt;
-    const trim = d.tailwheel ? 0.1 * (1 - clamp(a.speed / d.stall, 0, 1)) : 0;
+    const turnRate = d.floats ? clamp(a.speed * 0.095, 0, 0.4) : clamp(a.speed * 0.14, 0, 0.72);
+    a.yaw += (a.rudder + 0.55 * a.stickRoll) * turnRate * dt;
+    const trim = d.floats
+      ? 0.045 * clamp(a.speed / 9, 0, 1)
+      : d.tailwheel
+        ? 0.1 * (1 - clamp(a.speed / d.stall, 0, 1))
+        : 0;
     const rotation = clamp((a.speed / d.stall - 0.7) * 2.6, 0, 1);
     a.pitch = approach(a.pitch, trim + 0.21 * Math.max(0, a.stickPitch) * rotation, 4, dt);
     a.bank = approach(a.bank, 0, 7, dt);
@@ -251,6 +369,7 @@ function aerodynamics(a, dt, keys) {
 
 function advance(store, a, dt, keys, wind) {
   const old = [a.x, a.y, a.z];
+  const oldYaw = a.yaw;
   const wasGrounded = a.grounded;
   aerodynamics(a, dt, keys);
   const axes = aircraftAxes(a),
@@ -261,6 +380,11 @@ function advance(store, a, dt, keys, wind) {
   if (!a.grounded && wind?.enabled) {
     a.x += wind.x * dt;
     a.z += wind.z * dt;
+  }
+  if (AIRCRAFT_TYPES[a.type].floats) {
+    const result = settleFloats(store, a, axes, wasGrounded, old, oldYaw, dt);
+    limitCeiling(store, a);
+    return result;
   }
   let floor = -Infinity,
     liquid = false;
@@ -299,13 +423,17 @@ function advance(store, a, dt, keys, wind) {
     a.grounded = false;
     a.path = 0;
   }
-  // The world's ceiling smoothly arrests a climb before the cockpit leaves it.
+  limitCeiling(store, a);
+  return null;
+}
+
+// The world's ceiling smoothly arrests a climb before the cockpit leaves it.
+function limitCeiling(store, a) {
   if (a.y > store.height - 3) {
     a.y = store.height - 3;
     a.pitch = Math.min(a.pitch, 0);
     a.path = Math.min(a.path, 0);
   }
-  return null;
 }
 const fields = [
   'type',
@@ -414,8 +542,21 @@ export class AircraftFleet {
       z = cell.z + 0.5;
     // In Voxelia the painted runway can be either full cubes or low deck plates.
     const floor = MATERIALS[this.store.at(cell.x, cell.y - 1, cell.z)];
-    if (!floor?.solid) return null;
-    const y = cell.y - (floor.thinAxis === 1 ? 0.875 : 0) + d.gear;
+    let line;
+    if (d.floats) {
+      const water = fluidInfo(floor?.id);
+      if (
+        water?.kind !== 'water' ||
+        water.falling ||
+        this.store.at(cell.x, cell.y, cell.z) !== BLOCK.AIR
+      )
+        return null;
+      line = cell.y - 1 + water.height;
+    } else {
+      if (!floor?.solid) return null;
+      line = cell.y - (floor.thinAxis === 1 ? 0.875 : 0);
+    }
+    const y = line + d.gear - (d.draft ?? 0);
     if (
       this.planes.some(
         (b) =>
@@ -426,11 +567,17 @@ export class AircraftFleet {
       return null;
     const a = makeAircraft(type, x, y, z, player.yaw, this.nextId),
       axes = aircraftAxes(a);
-    if (bodyHits(this.store, a, axes)) return null;
-    for (const wheel of sensors[type].wheels.slice(0, 2)) {
-      const contact = wheelContact(this.store, worldPoint(a, axes, wheel));
-      if (!contact || contact.liquid || Math.abs(contact.offset) > 0.12) return null;
+    if (d.floats) {
+      const { full, offset, blocked } = floatContacts(this.store, a, axes);
+      if (!full || blocked || Math.abs(offset - floatDraft(a)) > 0.31) return null;
+      a.y += offset - floatDraft(a);
+    } else {
+      for (const wheel of sensors[type].wheels.slice(0, 2)) {
+        const contact = wheelContact(this.store, worldPoint(a, axes, wheel));
+        if (!contact || contact.liquid || Math.abs(contact.offset) > 0.12) return null;
+      }
     }
+    if (bodyHits(this.store, a, axes)) return null;
     a.paint = spawnPaint(type);
     this.nextId++;
     this.planes.push(a);
@@ -491,10 +638,16 @@ export class AircraftFleet {
       const a = this.pilot,
         axes = aircraftAxes(a),
         d = AIRCRAFT_TYPES[a.type];
+      const swimming = d.floats && a.grounded;
       for (const side of [1, -1])
-        for (const height of [0, 0.5, 1, 2]) {
-          const [x, y, z] = worldPoint(a, axes, [1.55 * side, -d.gear + height + 0.02, d.seatZ]);
-          if (!clearPerson(this.store, x, y, z)) continue;
+        for (const height of swimming ? [-0.62, 0, 0.5, 1, 2] : [0, 0.5, 1, 2]) {
+          const distance = d.floats ? d.track + 0.9 : 1.55;
+          const [x, y, z] = worldPoint(a, axes, [
+            distance * side,
+            -d.gear + height + 0.02,
+            d.seatZ,
+          ]);
+          if (!clearPerson(this.store, x, y, z, swimming)) continue;
           Object.assign(player, {
             x,
             y,
@@ -595,12 +748,16 @@ export class AircraftFleet {
     for (let i = this.planes.length - 1; i >= 0; i--) {
       const a = this.planes[i],
         occupied = a === this.pilot;
-      if (
-        !occupied &&
-        ((a.grounded && a.speed === 0 && a.throttle === 0) ||
-          Math.hypot(a.x - player.x, a.z - player.z) > 240)
-      )
-        continue;
+      if (!occupied) {
+        if (Math.hypot(a.x - player.x, a.z - player.z) > 240) continue;
+        if (a.grounded && a.speed === 0 && a.throttle === 0) {
+          if (!AIRCRAFT_TYPES[a.type].floats) continue;
+          // A moored plane still responds to local edits to the water or dock.
+          a.waterCheck = (a.waterCheck ?? 0) - dt;
+          if (a.waterCheck > 0) continue;
+          a.waterCheck = 0.3;
+        }
+      }
       // Keep the collision sweep below half a cell even at dive speed.
       let remaining = Math.min(0.15, dt);
       while (remaining > 1e-7) {
