@@ -6,7 +6,7 @@ Open **Lake Tahoe Basin**, press **M**, pick a survey landmark and choose **Trav
 | --- | --- |
 | Tahoe Keys Marina | The floating pier leads northwest through the slips. Launch a boat in open water to reach the lake, then follow the separate western entrance into residential finger lagoons. [Waterfront survey](tahoe-keys.md) |
 | Heavenly Village | Walk through the timber-framed gondola terminal, between the boarding platforms and beneath the suspended cabins. The lower station is a static reconstruction. [Village map](https://assets.vailresorts.com/-/media/heavenly/files/Getting-To-Heavenly-From-South-Lake-Tahoe.ashx) · [Terminal photographs](https://liftblog.com/gondola-heavenly-ca/) |
-| Lakeview Commons | Descend the stepped stone seating to El Dorado Beach, or visit the concrete launch at the foot of Harrison Avenue. [California Tahoe Conservancy](https://tahoe.ca.gov/el-dorado-beach-at-lakeview-commons/) · [City boat ramp](https://www.cityofslt.gov/296/Boat-Ramp-at-El-Dorado-Beach) |
+| Lakeview Commons | Walk down the concrete stair aisle between the stone seating terraces to El Dorado Beach, or visit the boat launch at the foot of Harrison Avenue. [California Tahoe Conservancy](https://tahoe.ca.gov/el-dorado-beach-at-lakeview-commons/) · [City boat ramp](https://www.cityofslt.gov/296/Boat-Ramp-at-El-Dorado-Beach) |
 | South Lake Tahoe · The Y | Start beside the US 50 junction. A parked sedan provides a way to explore the street grid. |
 
 ![The lower gondola terminal with suspended cabins beside the loading platform in Voxelia](images/heavenly-village.webp)

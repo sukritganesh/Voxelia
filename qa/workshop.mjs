@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { BLOCK } from '../src/terrain.js';
+import { architectureVariant } from '../src/architecture-catalog.js';
 
 // Aim into the same platform cell after each menu or reload. Use the normal
 // mouse and keyboard handlers for edits; inspect storage to verify both halves.
@@ -21,7 +23,8 @@ export async function verifyWorkshop(browser) {
       await db.addWorld({ id, name: 'Joinery', preset: 'mesa', seed: 'workshop', serial: 4 });
       await db.saveEdits(id, floor);
       await db.savePlayer(id, {
-        x: 2048.5,
+        // From here the crosshair can reach the south door's hinge in both states.
+        x: 2048.945,
         y: 150,
         z: 2052.5,
         yaw: 0,
@@ -30,11 +33,20 @@ export async function verifyWorkshop(browser) {
       });
       localStorage.setItem('voxelia.selected', JSON.stringify(id));
     });
-    const launch = async () => {
+    const launch = async (pitch) => {
       await page.reload();
       await page.waitForFunction(
         () => document.querySelector('#world-title').textContent === 'Joinery',
       );
+      if (pitch !== undefined) {
+        // Set the next spawn's sightline before entering. This selects a known
+        // door half without coupling a timed keyboard turn to the frame rate.
+        await page.evaluate(async (pitch) => {
+          const db = await (await import('/src/storage.js')).openWorldStorage();
+          const { player } = await db.loadSession('workshop-check');
+          await db.savePlayer('workshop-check', { ...player, pitch });
+        }, pitch);
+      }
       await page.mouse.move(440, 300);
       await page.getByRole('button', { name: 'Launch world' }).press('Enter');
       await page.waitForFunction(() =>
@@ -76,6 +88,40 @@ export async function verifyWorkshop(browser) {
     await editsAre({ '2048,150,2049': 54, '2048,151,2049': 58 });
     await page.mouse.click(440, 300);
     await editsAre({ '2048,150,2049': 0, '2048,151,2049': 0 });
+
+    const lower = '2048,150,2049',
+      upper = '2048,151,2049';
+    const doorState = (open) => ({
+      [lower]: architectureVariant(BLOCK.OAK_DOOR, { rotation: 2, open }),
+      [upper]: architectureVariant(BLOCK.OAK_DOOR, { rotation: 2, open, upper: true }),
+    });
+    const rightClick = () => page.mouse.click(440, 300, { button: 'right' });
+    await equip('Oak panel door');
+    await rightClick();
+    await editsAre(doorState(false));
+    await rightClick(); // open using the lower half
+    await editsAre(doorState(true));
+    await launch(0); // eye height now intersects the upper half
+    await page.locator('#hud-mode').filter({ hasText: 'right-click to close' }).waitFor();
+    await rightClick();
+    await editsAre(doorState(false));
+    await page.mouse.click(440, 300); // remove using the upper half
+    await editsAre({ [lower]: 0, [upper]: 0 });
+    await launch(-0.56);
+    await equip('Steel deck hatch');
+    await rightClick();
+    await editsAre({ [lower]: architectureVariant(BLOCK.STEEL_TRAPDOOR, { rotation: 2 }) });
+    await rightClick();
+    await editsAre({
+      [lower]: architectureVariant(BLOCK.STEEL_TRAPDOOR, { rotation: 2, open: true }),
+    });
+    await page.mouse.click(440, 300);
+    await editsAre({ [lower]: 0 });
+    await equip('Barrel roof tile stairs');
+    await rightClick();
+    await editsAre({ [lower]: BLOCK.BARREL_TILE_STAIRS });
+    await page.mouse.click(440, 300);
+    await editsAre({ [lower]: 0 });
     await equip('TNT');
     await page.mouse.click(440, 300, { button: 'right' });
     await editsAre({ '2048,150,2049': 72 });
@@ -89,7 +135,7 @@ export async function verifyWorkshop(browser) {
     });
     assert.deepEqual(errors, []);
     console.log(
-      'Passed two-cell table and furnace placement, reload, removal, and TNT activation.',
+      'Passed table and furnace placement, door hinge controls and reload, trapdoors, roof stairs, removal, and TNT activation.',
     );
   } catch (error) {
     const state = await page.evaluate(async () => {

@@ -59,9 +59,13 @@ export const groups = {
     BLOCK.STRIPED_AWNING,
   ],
   Vehicles: EQUIPPABLE_MATERIALS.filter((m) => m.car).map((m) => m.id),
+  Stairs: EQUIPPABLE_MATERIALS.filter((m) => m.architecture === 'stairs').map((m) => m.id),
+  Doors: EQUIPPABLE_MATERIALS.filter(
+    (m) => m.architecture === 'door' || m.architecture === 'trapdoor',
+  ).map((m) => m.id),
   Railway: EQUIPPABLE_MATERIALS.filter((m) => m.rail || m.cart).map((m) => m.id),
   Furniture: [
-    BLOCK.FENCE,
+    ...EQUIPPABLE_MATERIALS.filter((m) => m.fence).map((m) => m.id),
     BLOCK.SIGN,
     BLOCK.ANVIL,
     BLOCK.PRIVY,

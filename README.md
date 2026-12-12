@@ -103,7 +103,7 @@ The ten hulls range from a one-person kayak to a 40 ft cabin cruiser with a flyb
 
 Open **E → Vehicles** to choose a hatchback, sedan, wagon, pickup, SUV, panel van or shuttle. Right-click clear ground, walk beside the vehicle and press **G** to take the driver’s seat. **W/S** apply power, brake and reverse. **A/D** steer, **Space** brakes, **V** changes between the cabin and chase views, and **G** gets you out. Vehicles steer more gently at speed, slow on soft ground and stop when the wheels would leave a ledge.
 
-Road vehicles, boats, minecarts, the Courier Monoplane and the Highwing 172 pick a paint scheme when spawned. Their colors persist when you leave and reopen a world.
+Road vehicles, boats, minecarts, the Courier Monoplane and both Highwing 172 variants pick a paint scheme when spawned. Their colors persist when you leave and reopen a world.
 
 ### Lay a railway
 
@@ -114,6 +114,8 @@ Plain rail coasts, climbs cost speed, and a descent can build momentum up to 10 
 ### Fly from the airfield
 
 Under **Aircraft**, choose the Harbor Biplane, Courier Monoplane, Highwing 172, F-35 Jet, P-51 Mustang or B-17 Flying Fortress. Right-click a level stretch of ground with room for both wings. The Tahoe airport runway is a good starting point. Stand by the cockpit and press **G**.
+
+The **Highwing 172 Floatplane** uses twin straight floats. Right-click open water to launch one, or visit the jetty at Hibiscus Bay in a fresh Porto Luma world. Taxi with **W/S** and **←/→**. Pull the nose up with **↓** as speed builds. Land on open water with level wings and press **Space** to idle.
 
 Hold **W** to increase throttle. Use **←/→** for rudder on the runway. As airspeed builds, briefly press **↓** or move the mouse down to raise the nose. Release to let the aircraft settle. **A/D** or horizontal mouse movement banks, **↑** lowers the nose, and **S** reduces throttle. Use **V** to switch between cockpit and chase views.
 
@@ -133,7 +135,11 @@ The Plants palette includes sixteen new one-cell plant objects, among them tall 
 
 ### Build a workshop
 
-Use **Furniture → Cedar fence** to join neighboring fence posts with horizontal rails. Place a **Wooden sign** on a floor or wall. Aim at it and press **G** to write up to three lines. A left click removes the board.
+Choose **Stairs** for 22 wood, masonry, roofing and paving finishes. Steps rise away from you when placed. Lay them in a run for a walk-up flight, or face inward on opposite sides of a ridge to pitch a roof.
+
+Choose **Doors** for hinged doors and trapdoors. Aim near an edge to position the panel. A door needs two clear cells above a solid footing. A trapdoor occupies one cell and can span a shaft. Right-click or press **G** while aiming at either to open or close it.
+
+From **Furniture**, place a cedar fence, painted picket fence, iron garden fence or limestone balustrade. Each post connects to neighboring fences, even across styles. Place a **Wooden sign** on a floor or wall. Aim at it and press **G** to write up to three lines. A left click removes the board.
 
 Under **Furniture**, choose an anvil, outhouse toilet, wood-fired furnace, wooden chair, or wooden table. Face the direction you want to build. The furnace needs two clear cells vertically, and the table needs two horizontally. Breaking either half removes the whole piece. To clear space with TNT, place it, aim at it, and press **R**. The striped block flashes briefly before clearing nearby blocks. Neighboring charges chain together. Nearby blasts launch the player and damage the suit. Grouped charges widen the crater, successive pushes add together, and solid cover dampens the impact. Suit integrity recovers after four seconds without a hit. Sprint becomes available again at 25% integrity.
 

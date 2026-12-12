@@ -8,6 +8,8 @@ import { CAR_TYPES } from './car-types.js';
 import { spawnPaint, savedPaint } from './vehicle-paint.js';
 import { driverOffset, drawCar } from './car-models.js';
 import { ANIMALS } from './animal-traits.js';
+import { architectureCollisionBoxes } from './architecture-shapes.js';
+import { cellOverlapsBody } from './step-collision.js';
 
 const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 const approach = (value, goal, delta) => value + clamp(goal - value, -delta, delta);
@@ -79,6 +81,18 @@ function ground(store, x, z, expected, rise, drop) {
     const id = store.at(bx, y, bz);
     if (fluidInfo(id)) return null;
     if (!solid(id)) continue;
+    const m = MATERIALS[id];
+    if (m.architecture) {
+      let top = -Infinity;
+      for (const { lo, hi } of architectureCollisionBoxes(id)) {
+        if (x - bx >= lo[0] && x - bx < hi[0] && z - bz >= lo[2] && z - bz < hi[2])
+          top = Math.max(top, y + hi[1]);
+      }
+      if (top === -Infinity) continue;
+      if (m.architecture === 'door' || m.open || top > expected + rise || top < expected - drop)
+        return null;
+      return { top, id: m.surface };
+    }
     if (y + 1 > expected + 0.65 && !gradeSurface.has(id)) return null;
     return { top: y + 1, id };
   }
@@ -132,6 +146,29 @@ function inspect(store, car, x, z, yaw) {
         const id = store.at(bx, by, bz);
         if (fluidInfo(id)) return null;
         if (!solid(id)) continue;
+        const m = MATERIALS[id];
+        if (m.architecture) {
+          const grade = m.architecture === 'stairs' || (m.architecture === 'trapdoor' && !m.open);
+          // Intersect each horizontal panel or tread against the oriented body.
+          // The wheels can straddle an isolated road riser just as on a voxel grade.
+          const blocked = architectureCollisionBoxes(id).some(({ lo, hi }) => {
+            const sx = (hi[0] - lo[0]) / 2,
+              sz = (hi[2] - lo[2]) / 2;
+            const vx = bx + lo[0] + sx - x,
+              vz = bz + lo[2] + sz - z;
+            if (
+              Math.abs(vx) >= rx + sx ||
+              Math.abs(vz) >= rz + sz ||
+              Math.abs(c * vx + s * vz) >= hw + Math.abs(c) * sx + Math.abs(s) * sz ||
+              Math.abs(-s * vx + c * vz) >= hl + Math.abs(s) * sx + Math.abs(c) * sz
+            )
+              return false;
+            if (by + hi[1] <= plane + 0.3 || by + lo[1] >= plane + t.height) return false;
+            return !grade || by + hi[1] > y + 1.01;
+          });
+          if (blocked) return null;
+          continue;
+        }
         // Voxelized road grades have metre risers; suspension straddles the
         // tread. Walls project above this allowance and never qualify.
         if (by + 1 <= y + 1.01 && gradeSurface.has(id) && !solid(store.at(bx, by + 1, bz)))
@@ -372,11 +409,12 @@ export class Cars {
         for (const dz of [-0.29, 0.29]) {
           const bx = Math.floor(x + dx),
             bz = Math.floor(z + dz);
-          if (!within(this.store, bx, y + 1.76, bz) || !solid(this.store.at(bx, y - 1, bz)))
-            clear = false;
-          for (let by = y; by < y + 1.76; by++) {
+          const foot = ground(this.store, x + dx, z + dz, y, 0.01, 0.51);
+          if (!within(this.store, bx, y + 1.76, bz) || !foot || foot.top > y + 0.001) clear = false;
+          for (let by = Math.floor(y); by < y + 1.76; by++) {
             const id = this.store.at(bx, by, bz);
-            if (solid(id) || fluidInfo(id)) clear = false;
+            if (cellOverlapsBody(this.store, id, bx, by, bz, x, y, z, 0.29, 1.76) || fluidInfo(id))
+              clear = false;
           }
         }
       if (clear && clearLine(this.store, [car.x, car.y + t.height * 0.7, car.z], [x, y + 1.2, z])) {

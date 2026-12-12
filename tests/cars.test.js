@@ -132,6 +132,22 @@ test('a missing tire contact, liquid, low beam or parked car stops placement', (
   assert.equal(cars.spawn('shuttle', hit, p), null);
 });
 
+test('asphalt stairs support tires on both half-treads and keep the paved traction', () => {
+  const store = terrain((x, z) => (z <= 4 ? 11 : 10));
+  store.obstacle = (x, y, z) => (z === 5 && y === 11 ? BLOCK.ASPHALT_STAIRS : null);
+  const { cars, car, p } = drive('sedan', store);
+  let firstTread = false,
+    secondTread = false;
+  for (let n = 0; n < 120; n++) {
+    cars.step(0.04, p, forward);
+    firstTread ||= car.y === 11.25;
+    secondTread ||= car.y === 11.5;
+    assert.equal(car.grip, 1);
+  }
+  assert.ok(firstTread && secondTread);
+  assert.equal(car.y, 12);
+});
+
 test('substepping catches narrow walls and animals at full speed and holds the wheels at cliff and water edges', () => {
   const wall = drive();
   wall.car.speed = 32;

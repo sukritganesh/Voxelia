@@ -1,4 +1,5 @@
 import { animalIcon } from './animal-icon.js';
+import { architectureVariant } from './architecture-catalog.js';
 import { BLOCK, MATERIALS } from './terrain.js';
 import { fixtureBoxes, objectCells } from './workshop.js';
 
@@ -59,6 +60,9 @@ function fixtureIcon(id) {
 
 export function workshopIcon(material) {
   const { id, species } = material;
+  // Show the risers from downhill, rather than looking over the solid back.
+  if (material.architecture === 'stairs')
+    return fixtureIcon(architectureVariant(id, { rotation: 2 }));
   if (material.fixture) return fixtureIcon(id);
   if (id === BLOCK.WATER || id === BLOCK.LAVA) {
     const color = id === BLOCK.WATER ? '#62bbcd' : '#ff9b43';

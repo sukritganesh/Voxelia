@@ -1,4 +1,6 @@
 import { addAirfieldModels } from './airfield-materials.js';
+import { architectureVariant } from './architecture-catalog.js';
+import { architectureBoxes } from './architecture-shapes.js';
 import { BLOCK, MATERIALS, WORLD_HEIGHT, WORLD_SIZE } from './terrain.js';
 import { FLOOR_SUPPORT, WALL_SUPPORTS } from './outdoor-catalog.js';
 import { addGardenModels } from './garden-models.js';
@@ -96,6 +98,8 @@ function rotated(x, z, turn) {
 function companion(id) {
   const m = MATERIALS[id];
   if (!m?.fixture) return null;
+  if (m.architecture === 'door')
+    return [0, m.upper ? -1 : 1, 0, architectureVariant(id, { upper: !m.upper })];
   if (m.fixture === 'furnace') return [0, 1, 0, id + 4];
   if (m.fixture === 'furnaceTop') return [0, -1, 0, id - 4];
   const bed = m.fixture === 'bed' || m.fixture === 'bedFoot';
@@ -115,7 +119,33 @@ export function objectCells(x, y, z, id) {
   if (other) cells.push({ x: x + other[0], y: y + other[1], z: z + other[2], id: other[3] });
   return cells;
 }
+
+// A side click chooses that edge directly. On the floor, a click toward an
+// edge chooses it; a centered click places the panel on the builder's side.
+function hingeEdge(x, z, facing, target) {
+  const fallback = (facing + 2) & 3;
+  if (!target) return fallback;
+  if (target.z < z) return 0;
+  if (target.x > x) return 1;
+  if (target.z > z) return 2;
+  if (target.x < x) return 3;
+  if (!target.point) return fallback;
+  const dx = target.point[0] - x - 0.5;
+  const dz = target.point[2] - z - 0.5;
+  if (Math.max(Math.abs(dx), Math.abs(dz)) < 0.12) return fallback;
+  const distances = [-dz, dx, dz, -dx];
+  const nearest = Math.max(...distances);
+  if (Math.abs(nearest - distances[fallback]) < 1e-6) return fallback;
+  return distances.indexOf(nearest);
+}
+
 export function placementCells(x, y, z, id, yaw, target) {
+  const architecture = MATERIALS[id].architecture;
+  if (architecture) {
+    const facing = Math.round(yaw / (Math.PI / 2)) & 3;
+    const rotation = architecture === 'stairs' ? facing : hingeEdge(x, z, facing, target);
+    return objectCells(x, y, z, architectureVariant(id, { rotation }));
+  }
   // The clicked face selects the attachment, irrespective of viewing angle.
   if (id === BLOCK.TORCH || id === BLOCK.OIL_LAMP || id === BLOCK.CAMPFIRE) {
     if (!target) return [];
@@ -172,7 +202,8 @@ export function inBounds({ x, y, z }, store) {
 // so the same wood, metal, and masonry patterns appear on props and blocks.
 const modelCache = new Map();
 export function fixtureBoxes(id, store, x, y, z) {
-  if (id === BLOCK.FENCE) return fenceBoxes(id, BLOCK.CEDAR_LOG, store, x, y, z);
+  if (MATERIALS[id].architecture) return architectureBoxes(id);
+  if (MATERIALS[id].fence) return fenceBoxes(id, store, x, y, z);
   if (MATERIALS[id].rail) return railBoxes(id, store, x, y, z);
   if (modelCache.has(id)) return modelCache.get(id);
   const { fixture, rotation } = MATERIALS[id];

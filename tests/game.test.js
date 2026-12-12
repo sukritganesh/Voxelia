@@ -124,7 +124,7 @@ test('third-person placement uses the face under the crosshair when the eyes see
 });
 
 test('loadouts restore valid new IDs and repair removed, derived, or missing slots', () => {
-  const slots = restoreHotbar([BLOCK.COPPER, BLOCK.AIR, 250, BLOCK.WATER_FLOW_1]);
+  const slots = restoreHotbar([BLOCK.COPPER, BLOCK.AIR, 65535, BLOCK.WATER_FLOW_1]);
   assert.equal(slots[0].id, BLOCK.COPPER);
   assert.deepEqual(slots.slice(1), HOTBAR.slice(1));
   assert.deepEqual(restoreHotbar(), HOTBAR);

@@ -5,20 +5,23 @@ import { ActorMesh } from '../src/actor-mesh.js';
 import { CoordinateFrame } from '../src/world-coordinates.js';
 import { BLOCK } from '../src/terrain.js';
 
-function runway() {
+function runway(lake = false) {
   const extra = new Map();
   return {
     height: 2048,
     frame: new CoordinateFrame(true),
     extra,
     at(x, y, z) {
-      return extra.get([x, y, z].join(',')) ?? (y < 30 ? BLOCK.STONE : BLOCK.AIR);
+      return (
+        extra.get([x, y, z].join(',')) ??
+        (y < 30 ? (lake && y >= 26 ? BLOCK.WATER : BLOCK.STONE) : BLOCK.AIR)
+      );
     },
   };
 }
 
 function scene(type = 'trainer') {
-  const store = runway();
+  const store = runway(type === 'floatplane');
   const player = {
     x: 3,
     y: 30,
@@ -46,10 +49,10 @@ function scene(type = 'trainer') {
   };
 }
 for (const type of Object.keys(AIRCRAFT_TYPES)) {
-  test(`${type} rotates off a runway, climbs, banks into a turn and trims`, () => {
+  test(`${type} takes off, climbs, banks into a turn and trims`, () => {
     const { fleet, plane, player } = scene(type);
     let lift = false;
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < (type === 'floatplane' ? 420 : 260); i++) {
       const keys = new Set(['KeyW']);
       if (!lift) keys.add('ArrowDown');
       assert.equal(fleet.update(0.06, player, keys), null);
@@ -86,6 +89,83 @@ test('wheels accept a shallow, level touchdown and brake to a stop', () => {
   assert.ok(fleet.interact(player));
   assert.equal(fleet.pilot, null);
   assert.ok(player.y >= 30 && player.y < 31);
+});
+
+test('floatplane completes a lake departure, approach, flare, splashdown and idle runout using pilot controls', () => {
+  const { fleet, plane, player, store } = scene('floatplane');
+  const d = AIRCRAFT_TYPES.floatplane;
+  let departed = false,
+    approach = false,
+    landed = false;
+  for (let i = 0; i < 2200 && !landed; i++) {
+    const keys = new Set();
+    if (!approach) {
+      keys.add('KeyW');
+      if (!departed) keys.add('ArrowDown');
+      approach = plane.y > 43;
+    } else {
+      if (plane.throttle > 0.25) keys.add('KeyS');
+      // Fly a shallow approach, then progressively round out over the water.
+      const target = plane.y < 34.5 ? -0.024 : -0.065;
+      const trim = 0.29 / (plane.speed / d.stall) ** 2 - 0.052;
+      const pitch = Math.max(0.013, Math.min(0.205, trim + target + (target - plane.path) * 1.75));
+      if (plane.pitch < pitch - 0.004) keys.add('ArrowDown');
+      if (plane.pitch > pitch + 0.004) keys.add('ArrowUp');
+    }
+    assert.equal(fleet.update(0.024, player, keys), null);
+    if (!plane.grounded) departed = true;
+    else if (departed) landed = true;
+  }
+  assert.ok(approach && landed);
+  for (let i = 0; i < 1400 && plane.speed > 0; i++)
+    assert.equal(fleet.update(0.06, player, new Set(['Space'])), null);
+  assert.equal(plane.speed, 0);
+  assert.equal(plane.throttle, 0);
+  assert.ok(Math.abs(plane.y - (30 + d.gear - d.draft)) < 0.01);
+  const saved = fleet.snapshot();
+  const loaded = new AircraftFleet(store, saved);
+  assert.ok(loaded.pilot.grounded);
+  assert.equal(loaded.pilot.y, plane.y);
+  assert.equal(loaded.update(0.1, player), null);
+  assert.ok(loaded.interact(player));
+  assert.ok(player.y < 30 && player.y + 1.59 > 30, 'dismount in swimming position');
+  assert.ok(loaded.interact(player), 'swim from the floats back to the cockpit');
+});
+
+test('both complete pontoons require navigable water, and a slow taxi stops at a shoal', () => {
+  const player = { x: 3, y: 30, z: 1, yaw: 0 };
+  const cell = { x: 0, y: 30, z: 0 };
+  assert.equal(new AircraftFleet(runway()).spawn('floatplane', cell, player), null);
+  for (const id of [BLOCK.WATER_FLOW_6, BLOCK.WATER_FALL, BLOCK.STONE, BLOCK.LAVA]) {
+    const store = runway(true);
+    store.extra.set('1,29,-1', id);
+    store.extra.set('1,28,-1', BLOCK.STONE);
+    assert.equal(new AircraftFleet(store).spawn('floatplane', cell, player), null);
+  }
+  const { store, plane, fleet } = scene('floatplane');
+  for (let x = -8; x <= 8; x++) store.extra.set([x, 29, -8].join(','), BLOCK.SAND);
+  plane.throttle = 0.15;
+  let stopped = false;
+  for (let i = 0; i < 400; i++) {
+    assert.equal(fleet.update(0.05, player), null);
+    if (plane.z < -3 && plane.speed === 0) stopped = true;
+  }
+  assert.ok(stopped && plane.grounded && fleet.planes.length === 1);
+  assert.equal(fleet.effects.length, 0);
+});
+
+test('a pontoon landing rejects a steep descent, banked touchdown and dry runway', () => {
+  for (const cause of ['sink', 'bank', 'land']) {
+    const { store, plane, fleet, player } = scene('floatplane');
+    Object.assign(plane, { y: 32.1, grounded: false, speed: 28, pitch: 0.08, path: -0.052 });
+    if (cause === 'sink') plane.path = -0.28;
+    if (cause === 'bank') plane.bank = 0.26;
+    if (cause === 'land') store.at = (_, y) => (y < 30 ? BLOCK.STONE : BLOCK.AIR);
+    let event = null;
+    for (let i = 0; i < 100 && !event; i++) event = fleet.update(0.04, player);
+    assert.ok(event?.ejected, cause);
+    assert.equal(fleet.planes.length, 0);
+  }
 });
 
 test('nose-first, banked and wingtip impacts eject the pilot and leave terrain untouched', () => {

@@ -313,6 +313,7 @@ const controls = [
   ['Fly up / down', ['Space', '/', 'Shift']],
   ['Break block', ['LMB']],
   ['Place material / spawn animal', ['RMB']],
+  ['Open / close door or trapdoor', ['RMB', '/', 'G']],
   ['Board / use helm / ride / dismount', ['G']],
   ['Walk on deck / disembark', ['WASD', '/', 'X']],
   ['Boat propulsion and steering', ['W', 'S', '/', 'A', 'D']],

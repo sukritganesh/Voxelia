@@ -189,7 +189,7 @@ export async function verifyAtlas(browser) {
     await page.locator('#travel-x').fill(x);
     await page.locator('#travel-z').fill(z);
     await page.getByLabel('Point name').fill('Edge camp');
-    await page.getByRole('button', { name: 'Save point', exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Save point', exact: true }).click();
     await page.getByRole('button', { name: 'Update point', exact: true }).waitFor();
     await page.getByLabel('Point name').fill('North ridge');
     await page.getByRole('button', { name: 'Update point', exact: true }).press('Enter');
@@ -280,7 +280,7 @@ export async function verifyAtlas(browser) {
       .getByRole('button', { name: 'Choose a point on the coordinate grid' })
       .press('Enter');
     await page.getByLabel('Point name').fill('Ridge shelter');
-    await page.getByRole('button', { name: 'Save point', exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Save point', exact: true }).click();
     await page.getByText('Saved Ridge shelter.').waitFor();
     const perWorld = await page.evaluate(async () => {
       const { openWorldStorage } = await import('/src/storage.js');

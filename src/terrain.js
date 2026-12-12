@@ -1,3 +1,5 @@
+import { ARCHITECTURE_BLOCKS, architectureMaterials } from './architecture-catalog.js';
+import { FENCE_BLOCKS, FENCE_MATERIALS } from './fence-catalog.js';
 import { CAR_BLOCKS, CAR_MATERIALS } from './car-types.js';
 import { LUMA_BLOCKS, LUMA_MATERIALS } from './luma-materials.js';
 import { TOWN_BLOCKS, TOWN_MATERIALS } from './town-materials.js';
@@ -63,13 +65,16 @@ export const BLOCK = Object.freeze({
   ...TOWN_BLOCKS,
   ...CAR_BLOCKS,
   ...LUMA_BLOCKS,
+  ...ARCHITECTURE_BLOCKS,
+  ...FENCE_BLOCKS,
+  FLOATPLANE: 445,
 });
 
 function material(id, name, color, solid = true, object = false, transparent = false) {
   return Object.freeze({ id, name, color, solid, object, transparent });
 }
 
-export const MATERIALS = Object.freeze([
+const existingMaterials = [
   material(BLOCK.AIR, 'Air', '#d1dbce', false, false, true),
   material(BLOCK.GRASS, 'Grass', '#74974b'),
   material(BLOCK.DIRT, 'Soil', '#896848'),
@@ -111,6 +116,17 @@ export const MATERIALS = Object.freeze([
   ...TOWN_MATERIALS,
   ...CAR_MATERIALS,
   ...LUMA_MATERIALS,
+];
+export const MATERIALS = Object.freeze([
+  ...existingMaterials,
+  ...architectureMaterials(BLOCK, existingMaterials),
+  ...FENCE_MATERIALS,
+  Object.freeze({
+    id: BLOCK.FLOATPLANE,
+    name: 'Highwing 172 Floatplane',
+    aircraft: 'floatplane',
+    color: '#579393',
+  }),
 ]);
 
 // Derived flow levels and companion cells belong to the world, never the palette.
@@ -418,7 +434,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
     // A column's deep rock, soil and water are intervals. Only trees and plants
     // need individual voxels. Memory per chunk is independent of its altitude.
     const heights = new Uint16Array(CHUNK_AREA);
-    const surfaces = new Uint8Array(CHUNK_AREA);
+    const surfaces = new Uint16Array(CHUNK_AREA);
     const soil = new Uint8Array(CHUNK_AREA);
     const water = new Int16Array(CHUNK_AREA);
     const decor = new Map();

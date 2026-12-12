@@ -1,5 +1,6 @@
 import { floorDiv } from './world-coordinates.js';
-import { fixtureBoxes } from './workshop.js';
+import { fixtureBoxes, supportsAttachment } from './workshop.js';
+import { architectureVariant } from './architecture-catalog.js';
 import { BLOCK, MATERIALS, CHUNK_SIZE, WORLD_SIZE, WORLD_HEIGHT } from './terrain.js';
 import { FLUIDS, fluidInfo } from './fluid-catalog.js';
 
@@ -132,7 +133,24 @@ export class BlockStore {
       cx,
       cz,
       at(index) {
-        return this.changes?.get(index) ?? read(index);
+        if (!this.changes) return read(index);
+        const edit = this.changes.get(index);
+        if (edit !== undefined) return edit;
+        const id = read(index);
+        const material = MATERIALS[id];
+        if (material.architecture === 'door') {
+          // An older save may already occupy one half of a newly generated
+          // doorway or have removed the ground beneath it.
+          const other = this.changes.get(index + (material.upper ? -AREA : AREA));
+          const support = this.changes.get(index - (material.upper ? 2 : 1) * AREA);
+          if (
+            (other !== undefined &&
+              other !== architectureVariant(id, { upper: !material.upper })) ||
+            (support !== undefined && !supportsAttachment(support))
+          )
+            return BLOCK.AIR;
+        }
+        return id;
       },
     };
     this.chunks.set(key, chunk);
@@ -320,7 +338,7 @@ export function buildMesh(store, cx, cz) {
   const shades = [1, 1, 1, 1];
   // Only the surface, structures, and modified sections can contain visible
   // faces. Retain seven lower halo layers for water-depth shading at seams.
-  const halo = new Uint8Array((N + 8) * LAYER);
+  const halo = new Uint16Array((N + 8) * LAYER);
   for (const section of sections) {
     const bottom = section * N,
       top = Math.min(core.maxY, bottom + N - 1);

@@ -1,5 +1,6 @@
 // Local metres. X increases east into the archipelago, Z increases south.
 import { BLOCK } from './terrain.js';
+import { architectureVariant } from './architecture-catalog.js';
 
 export const LUMA_BOUNDS = Object.freeze({ minX: -6437, maxX: 6436, minZ: -6437, maxZ: 6436 });
 export const LUMA_SEA_LEVEL = 64;
@@ -40,15 +41,19 @@ function water(depth, biome) {
 
 // Steps descend to the floating pontoon. Its end sits one block above the canal,
 // low enough to step directly between a moored boat and the quay.
-function pier(column, shoreDistance, along) {
+function pier(column, shoreDistance, along, uphill) {
   const depth = Math.max(0, shoreDistance);
-  const deck = Math.max(SEA + 1, LAND - depth);
+  const flight = depth >= 1 && depth <= LAND - (SEA + 1);
+  const deck = flight ? LAND + 1 - depth : Math.max(SEA + 1, LAND - depth);
+  const tread = flight
+    ? architectureVariant(BLOCK.WALNUT_STAIRS, { rotation: uphill })
+    : BLOCK.WALNUT_PLANKS;
   const pile = depth >= 5 && Math.abs(along) === 3 && depth % 5 === 0;
   column.building = {
     top: deck + Number(pile),
     blockAt(y) {
       if (pile && y <= deck + 1) return BLOCK.WOOD;
-      return y === deck ? BLOCK.WALNUT_PLANKS : BLOCK.AIR;
+      return y === deck ? tread : BLOCK.AIR;
     },
   };
   return column;
@@ -122,12 +127,16 @@ function streetEnd(across, distance, shore) {
   return column;
 }
 
-function bridge(across, channelOffset, halfWidth) {
+function bridge(across, channelOffset, halfWidth, uphill) {
   const bank = Math.abs(channelOffset) - halfWidth;
   const d = Math.abs(across);
   const rise = Math.max(0, 3 - Math.floor(Math.max(0, bank) / 6));
   const roadway = roadColumn(across, channelOffset, LAND + rise);
-  if (bank > 0) return roadway;
+  if (bank > 0) {
+    if (d > 4 && (bank === 5 || bank === 11 || bank === 16))
+      roadway.surface = architectureVariant(BLOCK.LIMESTONE_STAIRS, { rotation: uphill });
+    return roadway;
+  }
   const column = water(halfWidth > 15 ? 7 : 5, 'Arcaded bridge');
   const y = LAND + rise;
   const rail = d === 7;
@@ -181,14 +190,14 @@ function cityColumn(x, z) {
   // Selected straight boulevards cross each canal. Shorter streets end at the quay.
   const bridgeX = roadX && (halfZ !== 24 || Math.abs(offset(x, 384)) <= 7);
   const bridgeZ = roadZ && Math.abs(offset(z - 96, 192)) <= 7;
-  if (dZ <= 16 && bridgeX && dX > 18) return bridge(streetX, cz, halfZ);
-  if (dX <= 16 && bridgeZ && dZ > 18) return bridge(streetZ, cx, halfX);
+  if (dZ <= 16 && bridgeX && dX > 18) return bridge(streetX, cz, halfZ, cz > 0 ? 0 : 2);
+  if (dX <= 16 && bridgeZ && dZ > 18) return bridge(streetZ, cx, halfX, cx > 0 ? 3 : 1);
   if (dX <= 0 || dZ <= 0) {
     const column = water(halfZ === 24 && dZ <= 0 ? 7 : 5, 'Porto Luma canals');
     if (dZ <= 0 && dZ >= -6 && dX > 8 && Math.abs(offset(x - 49, 96)) <= 3)
-      return pier(column, -dZ + 1, offset(x - 49, 96));
+      return pier(column, -dZ + 1, offset(x - 49, 96), cz > 0 ? 2 : 0);
     if (dX <= 0 && dX >= -6 && dZ > 8 && Math.abs(offset(z - 49, 96)) <= 3)
-      return pier(column, -dX + 1, offset(z - 49, 96));
+      return pier(column, -dX + 1, offset(z - 49, 96), cx > 0 ? 1 : 3);
     if (dZ >= -1 && dZ <= 0 && dX > 12) return bankPalm(column, x, cz, halfZ, true);
     if (dX >= -1 && dX <= 0 && dZ > 12) return bankPalm(column, z, cx, halfX, false);
     return column;
@@ -469,9 +478,9 @@ export function lumaCoastColumn(wx, wz) {
   if (inCity(x, z)) return cityColumn(x, z);
   // The roadhead at each fishing village continues onto a stepped wooden pier.
   if (x > 558 && x <= 567 && Math.abs(z + 3360) <= 3)
-    return pier(water(5, 'Hibiscus jetty'), x - 558, z + 3360);
+    return pier(water(5, 'Hibiscus jetty'), x - 558, z + 3360, 3);
   if (z < -174 && z >= -183 && Math.abs(x + 3360) <= 3)
-    return pier(water(5, 'Laguna Miel landing'), -174 - z, x + 3360);
+    return pier(water(5, 'Laguna Miel landing'), -174 - z, x + 3360, 2);
   const natural = regionGround(x, z);
   let distanceToVillage = Infinity;
   for (const v of LUMA_VILLAGES) {

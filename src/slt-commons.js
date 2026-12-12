@@ -1,4 +1,5 @@
 import { BLOCK } from './terrain.js';
+import { architectureVariant } from './architecture-catalog.js';
 import { TAHOE_SEA_LEVEL as LAKE } from './tahoe-terrain.js';
 
 // Metre coordinates traced on the 2022 USDA aerial (UTM 10N). The curved
@@ -74,10 +75,14 @@ export function createLakeviewCommons(sample) {
       const tread = Math.floor(row / 2);
       const height = Math.min(plaza, LAKE + 2 + tread);
       const aisle = x >= 8012 && x <= 8014;
-      return populated(
-        height,
-        aisle ? BLOCK.CONCRETE : row % 2 === 0 ? BLOCK.GRANITE : BLOCK.STONE_BRICK,
-      );
+      if (aisle) {
+        const rise = row % 2 === 0 && LAKE + 2 + tread <= plaza;
+        const step = rise
+          ? architectureVariant(BLOCK.CONCRETE_STAIRS, { rotation: 2 })
+          : BLOCK.CONCRETE;
+        return populated(height, step);
+      }
+      return populated(height, row % 2 === 0 ? BLOCK.GRANITE : BLOCK.STONE_BRICK);
     }
     // The upper public walk follows the stepped seating. Leave the
     // concession building and the highway outside its footprint.
