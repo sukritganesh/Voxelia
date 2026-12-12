@@ -4,6 +4,8 @@ import { workshopIcon } from './workshop-icon.js';
 import { BLOCK, MATERIALS } from './terrain.js';
 
 const tiles = {
+  majolica: ['M0 0h8v.5H0zM0 0h.5v8H0zM4 1l3 3-3 3-3-3z', 'M4 1l1.4 3L4 3.4 2.6 4zM4 7l-1.4-3L4 4.6 5.4 4z'],
+  awning: ['M0 0h4v8H0z', 'M4 0h4v8H4z'],
   earth: ['M1 2h2v1H1zM5 5h2v1H5zM0 7h1v1H0z', 'M4 1h1v1H4zM2 5h1v1H2z'],
   stone: ['M0 2h3v1H1v1H0zM4 6h3v1H4z', 'M4 1h3v1H4zM2 5h2v1H2z'],
   gravel: ['M0 1h2v2H0zM4 4h2v1H4zM1 6h2v2H1zM7 2h1v2H7z', 'M3 1h1v1H3zM6 6h2v2H6zM1 4h2v1H1z'],
@@ -113,7 +115,7 @@ function face(transform, color, pattern, light, cap) {
     '" d="' +
     dark +
     '"/><path fill="' +
-    shade(pattern === 'blooms' ? '#cb91ac' : color, light * 1.14) +
+    shade(pattern === 'blooms' ? '#cb91ac' : pattern === 'awning' || pattern === 'majolica' ? '#f3e2c1' : color, light * 1.14) +
     '" d="' +
     bright +
     '"/>' +

@@ -835,7 +835,7 @@ export class Game {
       for (let cz = Math.floor(z - HALF_WIDTH); cz <= Math.floor(z + HALF_WIDTH); cz++) {
         for (let cx = Math.floor(x - HALF_WIDTH); cx <= Math.floor(x + HALF_WIDTH); cx++) {
           const material = MATERIALS[this.store.at(cx, cy, cz)];
-          if (material.id === BLOCK.FENCE) {
+          if (material.id === BLOCK.FENCE || (material.shaped && material.solid)) {
             const boxes = fixtureBoxes(material.id, this.store, cx, cy, cz);
             if (
               boxes.some(

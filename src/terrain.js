@@ -1,4 +1,5 @@
 import { CAR_BLOCKS, CAR_MATERIALS } from './car-types.js';
+import { LUMA_BLOCKS, LUMA_MATERIALS } from './luma-materials.js';
 import { TOWN_BLOCKS, TOWN_MATERIALS } from './town-materials.js';
 import { EXPEDITION_BLOCKS, EXPEDITION_MATERIALS } from './expedition-catalog.js';
 import { RAIL_BLOCKS, RAIL_MATERIALS } from './rail-catalog.js';
@@ -61,6 +62,7 @@ export const BLOCK = Object.freeze({
   ...EXPEDITION_BLOCKS,
   ...TOWN_BLOCKS,
   ...CAR_BLOCKS,
+  ...LUMA_BLOCKS,
 });
 
 function material(id, name, color, solid = true, object = false, transparent = false) {
@@ -108,6 +110,7 @@ export const MATERIALS = Object.freeze([
   ...EXPEDITION_MATERIALS,
   ...TOWN_MATERIALS,
   ...CAR_MATERIALS,
+  ...LUMA_MATERIALS,
 ]);
 
 // Derived flow levels and companion cells belong to the world, never the palette.
@@ -419,7 +422,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
     const soil = new Uint8Array(CHUNK_AREA);
     const water = new Int16Array(CHUNK_AREA);
     const decor = new Map();
-    let cleared;
+    let cleared, lamps;
     let minGround = heightLimit,
       maxGround = 0,
       minWater = heightLimit,
@@ -446,6 +449,8 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
           const place = (y, id) => {
             const address = y * CHUNK_AREA + index;
             decor.set(address, id);
+            if (survey?.generatedLights && MATERIALS[id].light)
+              (lamps ??= new Map()).set(address, MATERIALS[id].light.radius);
             maxGround = Math.max(maxGround, y);
           };
           if (column.fixture) place(height + 1, column.fixture);
@@ -556,7 +561,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
     const bands = [[minGround, maxGround]];
     if (minWater <= maxWater) bands.push([minWater, maxWater]);
     const maxY = Math.max(maxGround, maxWater);
-    if (vast) return { get, bands, minY: minGround, maxY, cleared };
+    if (vast) return { get, bands, minY: minGround, maxY, cleared, lamps };
 
     // The v0.3 meshing and test APIs also allow direct indexed byte access.
     const data = new Uint8Array(LEGACY_HEIGHT * CHUNK_AREA);
@@ -674,6 +679,7 @@ export function createTerrain(seed, preset = 'highlands', options = {}) {
     preset,
     airport: survey?.airport,
     town: survey?.town,
+    generatedLights: !!survey?.generatedLights,
     height: heightLimit,
     seaLevel: level,
     inBounds: (x, y, z) => y >= 0 && y < heightLimit && frame.contains(x, z),
