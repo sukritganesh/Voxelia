@@ -1,3 +1,5 @@
+import { lumaCanalSurface } from './luma-horizon.js';
+import { LUMA_CITY_EDGE as cityLimit } from './luma-coast.js';
 import { BLOCK, MATERIALS } from './terrain.js';
 import { AIRPORT_MAP, KEYS_MAP, TOWN_MAP, TAHOE_BOUNDS } from './tahoe-terrain.js';
 
@@ -55,11 +57,11 @@ export const surveyColor = `
   }
 `;
 
-export class TahoeSurfaceMaps {
-  constructor(gl) {
+class SurfaceMapTiles {
+  constructor(gl, layers) {
     this.gl = gl;
     const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
-    this.textures = maps.map((map, i) => {
+    this.textures = layers.map((map, i) => {
       const handle = gl.createTexture();
       this.bind(i, handle);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -97,7 +99,7 @@ export class TahoeSurfaceMaps {
         this.bind(i, handle);
         gl.texImage2D(gl.TEXTURE_2D, 0, format, format, gl.UNSIGNED_BYTE, pixels);
         gl.generateMipmap(gl.TEXTURE_2D);
-        if (anisotropy && i >= 2) {
+        if (anisotropy && (i >= 2 || map.src)) {
           // Keep markings and narrow piers legible at oblique viewing angles.
           const level = Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
           gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, level);
@@ -106,7 +108,10 @@ export class TahoeSurfaceMaps {
         state.ready = true;
         gl.activeTexture(gl.TEXTURE0);
       };
-      image.src = new URL('../assets/tahoe/' + map.name + '-surface.webp', import.meta.url).href;
+      image.src = new URL(
+        map.src ?? '../assets/tahoe/' + map.name + '-surface.webp',
+        import.meta.url,
+      ).href;
       return state;
     });
     gl.activeTexture(gl.TEXTURE0);
@@ -115,6 +120,19 @@ export class TahoeSurfaceMaps {
   bind(i, handle) {
     this.gl.activeTexture(this.gl.TEXTURE0 + textureUnits[i]);
     this.gl.bindTexture(this.gl.TEXTURE_2D, handle);
+  }
+
+  dispose() {
+    for (const { image, handle } of this.textures) {
+      if (image) image.onload = null;
+      this.gl.deleteTexture(handle);
+    }
+  }
+}
+
+export class TahoeSurfaceMaps extends SurfaceMapTiles {
+  constructor(gl) {
+    super(gl, maps);
   }
 
   apply(program, frame, active) {
@@ -138,12 +156,27 @@ export class TahoeSurfaceMaps {
     );
     gl.activeTexture(gl.TEXTURE0);
   }
+}
 
-  dispose() {
-    for (const { image, handle } of this.textures) {
-      if (image) image.onload = null;
-      this.gl.deleteTexture(handle);
-    }
+// Both coast sheets are baked from the playable terrain. The higher resolution
+// city sheet preserves narrow canal walls and streets at a grazing angle.
+export class LumaSurfaceMaps extends SurfaceMapTiles {
+  constructor(gl) {
+    super(gl, [{ src: '../assets/luma/coast.webp' }, { src: '../assets/luma/city.webp' }]);
+  }
+
+  apply(program, frame, active) {
+    const gl = this.gl;
+    gl.uniform2f(program.surveyOrigin, active ? Number(frame.x) : 0, active ? Number(frame.z) : 0);
+    this.textures.forEach(({ handle }, i) => this.bind(i, handle));
+    gl.uniform1i(program.basinMap, textureUnits[0]);
+    gl.uniform1i(program.townMap, textureUnits[1]);
+    gl.uniform2f(
+      program.mapReady,
+      +(active && this.textures[0].ready),
+      +(active && this.textures[1].ready),
+    );
+    gl.activeTexture(gl.TEXTURE0);
   }
 }
 
@@ -171,7 +204,7 @@ const colors = MATERIALS.map((m) =>
 // Sample the actual shore profile across those strips and split the widest
 // errors before triangulating. Each split is a shared grid line, including
 // across neighbouring cells. Limit both probes and added lines independently of map size.
-function shoreAxis(terrain, cx, cz, axis, alongX) {
+function shoreAxis(terrain, cx, cz, axis, alongX, limit = 8) {
   const refined = [...axis];
   const candidates = [];
   function evaluate(a, b) {
@@ -202,7 +235,7 @@ function shoreAxis(terrain, cx, cz, axis, alongX) {
       candidates.push({ a, b, score: error / (1 + Math.abs(a + b) / 2000) });
   }
   for (let i = 1; i < axis.length; i++) evaluate(axis[i - 1], axis[i]);
-  for (let count = 0; count < 8 && candidates.length; count++) {
+  for (let count = 0; count < limit && candidates.length; count++) {
     candidates.sort((a, b) => a.score - b.score);
     const { a, b } = candidates.pop(),
       mid = (a + b) / 2;
@@ -246,8 +279,25 @@ export function buildSurveyMesh(terrain, cx, cz, coarse) {
   for (const [stride, count] of zones)
     for (let i = 0; i < count; i++) outward.push((radius += stride));
   const axis = [...outward.map((v) => -v).reverse(), 0, ...outward];
-  const axisX = shoreAxis(terrain, cx, cz, axis, true);
-  const axisZ = shoreAxis(terrain, cx, cz, axis, false);
+  const origin = terrain.preset === 'luma' && terrain.frame.toLocal(0, 0);
+  const city = origin && lumaCanalSurface(terrain, origin, colors);
+  const cityVertices = city ? city.vertices.length / 6 : 0;
+  // Reserve the static city patch, its two borders on each axis, and all four
+  // possible dynamic vertices per remaining grid cell before refining shores.
+  const maxAxis = Math.floor((Math.sqrt(65536 - cityVertices) + 1) / 2);
+  const refinements = city ? Math.min(8, maxAxis - axis.length - 2) : 8;
+  const axisX = shoreAxis(terrain, cx, cz, axis, true, refinements);
+  const axisZ = shoreAxis(terrain, cx, cz, axis, false, refinements);
+  if (city) {
+    for (const [grid, offset] of [
+      [axisX, origin.x - cx],
+      [axisZ, origin.z - cz],
+    ]) {
+      for (const bound of [-cityLimit, cityLimit])
+        if (!grid.includes(bound + offset)) grid.push(bound + offset);
+      grid.sort((a, b) => a - b);
+    }
+  }
   // The flat airport needs explicit edges even when a distant grid cell is
   // hundreds of metres wide. Five extra lines per axis fit the 16-bit mesh.
   const lines = terrain.airport?.meshLines;
@@ -276,7 +326,14 @@ export function buildSurveyMesh(terrain, cx, cz, coarse) {
     down = new Int32Array(width * height).fill(-1);
   const frame = terrain.frame;
   function sample(x, z) {
-    const column = terrain.getColumn(x === frame.maxX ? x - 1 : x, z === frame.maxZ ? z - 1 : z);
+    // Cells in this hole are rendered by the shared town patch. The frame's
+    // regular vertex indices still address them; no voxel sampling is needed.
+    if (city && Math.abs(x - origin.x) < cityLimit && Math.abs(z - origin.z) < cityLimit) {
+      return { x, z, y: terrain.seaLevel + 1, water: true, color: colors[BLOCK.WATER] };
+    }
+    const outsideX = x === frame.maxX || (city && x === origin.x - cityLimit);
+    const outsideZ = z === frame.maxZ || (city && z === origin.z - cityLimit);
+    const column = terrain.getColumn(outsideX ? x - 1 : x, outsideZ ? z - 1 : z);
     const water = column.waterLevel > column.height;
     const color = colors[water ? BLOCK.WATER : column.surface];
     return { x, z, y: (water ? column.waterLevel : column.height) + 1, water, color };
@@ -320,9 +377,9 @@ export function buildSurveyMesh(terrain, cx, cz, coarse) {
 
   // A corner, two shared edge points and a center per cell form at most
   // (2*width-1)*(2*height-1) vertices. Reserve them before spending 16-bit indices on relief.
-  let shoreDetails = 65536 - (2 * width - 1) * (2 * height - 1);
+  let shoreDetails = 65536 - cityVertices - (2 * width - 1) * (2 * height - 1);
   function shoreTriangle(a, b, c) {
-    if (!shoreDetails) {
+    if (shoreDetails <= 0) {
       indices.push(a, b, c);
       return;
     }
@@ -353,6 +410,14 @@ export function buildSurveyMesh(terrain, cx, cz, coarse) {
         c = d + 1;
       const nw = points[a],
         se = points[c];
+      if (
+        city &&
+        nw.x >= origin.x - cityLimit &&
+        se.x <= origin.x + cityLimit &&
+        nw.z >= origin.z - cityLimit &&
+        se.z <= origin.z + cityLimit
+      )
+        continue;
       if (!frame.contains(nw.x, nw.z) || !frame.contains(se.x - 1, se.z - 1)) continue;
       const split = down[a] >= 0 || right[d] >= 0 || down[b] >= 0 || right[a] >= 0;
       let middle;
@@ -372,5 +437,13 @@ export function buildSurveyMesh(terrain, cx, cz, coarse) {
         }
       } else indices.push(a, d, c, a, c, b);
     }
+  if (city) {
+    const offset = vertices.length / 6;
+    for (let i = 0; i < city.vertices.length; i += 6) {
+      const v = city.vertices;
+      vertices.push(v[i] + origin.x, v[i + 1], v[i + 2] + origin.z, v[i + 3], v[i + 4], v[i + 5]);
+    }
+    for (const index of city.indices) indices.push(index + offset);
+  }
   return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
 }

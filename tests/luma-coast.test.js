@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { BLOCK, createTerrain } from '../src/terrain.js';
 import { Boats } from '../src/boats.js';
 import { Cars } from '../src/cars.js';
-import { LUMA_BOUNDS, LUMA_GROUND, LUMA_SEA_LEVEL, lumaCoastColumn } from '../src/luma-coast.js';
+import {
+  LUMA_BOUNDS,
+  LUMA_GROUND,
+  LUMA_SEA_LEVEL,
+  lumaCoastColumn,
+  lumaTreeAnchors,
+} from '../src/luma-coast.js';
 
 const survey = {
   bounds: LUMA_BOUNDS,
@@ -120,8 +126,14 @@ test('paved roads through three city gates reach all settlements with drivable c
   const paved = new Set([BLOCK.ASPHALT, BLOCK.WHITE_PAINT]);
   function check(x, z) {
     const cell = lumaCoastColumn(Math.round(x), Math.round(z));
-    assert.ok(paved.has(cell.surface) && !cell.fixture && !cell.building &&
-      cell.height === LUMA_GROUND && cell.waterLevel < cell.height, 'clear roadway at ' + x + ',' + z);
+    assert.ok(
+      paved.has(cell.surface) &&
+        !cell.fixture &&
+        !cell.building &&
+        cell.height === LUMA_GROUND &&
+        cell.waterLevel < cell.height,
+      'clear roadway at ' + x + ',' + z,
+    );
   }
   for (let x = -3355; x < -1590; x++) check(x, 98);
   for (let z = -3355; z < -1590; z++) check(386, z);
@@ -134,4 +146,37 @@ test('paved roads through three city gates reach all settlements with drivable c
     const t = Math.max(0, Math.min(1, (z - 210) / 2650));
     check(-2880 + 70 * Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t) ** 2 + 2, z);
   }
+});
+
+test('distant tropical tree anchors line up with the generated trunks in each habitat and adjoining tiles', () => {
+  const types = new Set();
+  const patches = [
+    [-60, -60],
+    [-3370, -1245],
+    [-3200, 3320],
+    [2880, 1430],
+    [-2440, 1120],
+  ];
+  for (const [x, z] of patches) {
+    const all = [...lumaTreeAnchors(x, z, x + 128, z + 128)];
+    const halves = [
+      ...lumaTreeAnchors(x, z, x + 64, z + 128),
+      ...lumaTreeAnchors(x + 64, z, x + 128, z + 128),
+    ];
+    const keys = (trees) => trees.map((t) => t.x + ',' + t.z).sort();
+    assert.deepEqual(keys(all), keys(halves));
+    assert.equal(new Set(keys(all)).size, all.length);
+    for (const tree of all) {
+      const { x: tx, z: tz, base, type } = tree;
+      assert.ok(tx >= x && tx < x + 128 && tz >= z && tz < z + 128);
+      const generated = lumaCoastColumn(tx, tz);
+      assert.equal(generated.height + 1, base);
+      assert.equal(
+        generated.building?.blockAt(base),
+        type === 'palm' ? BLOCK.PALM_TRUNK : BLOCK.WOOD,
+      );
+      types.add(type);
+    }
+  }
+  assert.deepEqual([...types].sort(), ['broadleaf', 'mangrove', 'orchard', 'palm']);
 });
